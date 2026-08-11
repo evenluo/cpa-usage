@@ -5,6 +5,8 @@
 .DS_Store
 .claude/
 .serena/
+/.qoder/
+/.worktrees/
 
 # runtime data
 /data/
