@@ -63,7 +63,7 @@ func TestRedisQueueClientReportsLPOPResponseLoss(t *testing.T) {
 		BatchSize:     1,
 	})
 	_, err := client.PopUsage(ctxWithTimeout(t))
-	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response") {
+	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response (pop may have started)") {
 		t.Fatalf("expected response-loss error, got %v", err)
 	}
 }
@@ -102,7 +102,7 @@ func TestRedisQueueClientTreatsPartialLPOPWriteAsAmbiguous(t *testing.T) {
 	}
 
 	_, err := client.PopUsage(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "write redis queue pop command") {
+	if err == nil || !strings.Contains(err.Error(), "write redis queue pop command (pop may have started)") {
 		t.Fatalf("expected partial-write error, got %v", err)
 	}
 }
@@ -506,7 +506,7 @@ func TestRedisQueueClientReportsMalformedRESP(t *testing.T) {
 		BatchSize:     1000,
 	})
 	_, err := client.PopUsage(ctxWithTimeout(t))
-	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response") {
+	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response (pop may have started)") {
 		t.Fatalf("expected malformed response error, got %v", err)
 	}
 }

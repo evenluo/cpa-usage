@@ -2,7 +2,7 @@
 
 Ingest note: [ADR 0010](0010-subscribe-first-usage-ingest.md) makes `SUBSCRIBE usage` the primary ingest and keeps this ADR's `LPOP` drain as the backfill path. The replay-safe projection, persisted `PoppedAt` (the receive time for pushed records), and the loss-window statements below apply to both paths.
 
-Event identity note: [ADR 0009](0009-preserve-cpa-usage-attempts.md) supersedes this ADR's request-ID identity and canonical-event-key statements. This ADR remains authoritative for destructive-pop effects, persisted `PoppedAt`, and transport fallback.
+Event identity note: [ADR 0009](0009-preserve-cpa-usage-attempts.md) supersedes this ADR's request-ID identity and canonical-event-key statements. This ADR remains authoritative for destructive-pop effects, and persisted `PoppedAt`. (The HTTP transport fallback it once owned was removed in 2026-12; the queue is read over RESP only.)
 
 CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe projection of each returned message in SQLite before local decoding and event insertion. Because Redis removal and SQLite insertion cannot be one transaction, a message can be lost after `LPOP` starts but before its inbox row commits; inbox-write failures are returned and logged as observable loss, and the queue Adapter does not retry, requeue, or switch transports after the destructive command may have started.
 
@@ -26,4 +26,4 @@ CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe 
 
 ## Compatibility
 
-This compatibility statement covers the persisted-timestamp and transport-fallback decision: payloads without a provider timestamp use persisted `PoppedAt` instead of each processing attempt's clock. The later event-identity correction and its compatibility boundary are documented in ADR 0009.
+This compatibility statement covers the persisted-timestamp decision: payloads without a provider timestamp use persisted `PoppedAt` instead of each processing attempt's clock. The later event-identity correction and its compatibility boundary are documented in ADR 0009.

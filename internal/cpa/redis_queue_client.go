@@ -108,11 +108,11 @@ func (c *RedisQueueClient) popUsageOverRedis(ctx context.Context) ([]string, err
 	defer conn.Close()
 
 	if err := writeRESPCommand(conn, cpaManagementRedisPopCommand, c.queueKey, strconv.Itoa(c.batchSize)); err != nil {
-		return nil, fmt.Errorf("write redis queue pop command: %w", connectionContextError(operationCtx, err))
+		return nil, fmt.Errorf("write redis queue pop command (pop may have started): %w", connectionContextError(operationCtx, err))
 	}
 	popResponse, err := readRESPValue(reader)
 	if err != nil {
-		return nil, fmt.Errorf("read redis queue pop response: %w", connectionContextError(operationCtx, err))
+		return nil, fmt.Errorf("read redis queue pop response (pop may have started): %w", connectionContextError(operationCtx, err))
 	}
 	if popResponse.err != "" {
 		return nil, fmt.Errorf("redis queue pop failed: %s", popResponse.err)
