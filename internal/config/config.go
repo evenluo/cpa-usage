@@ -118,10 +118,6 @@ var executableDir = func() (string, error) {
 	return filepath.Dir(executablePath), nil
 }
 
-func LoadFromEnv() (*Config, error) {
-	return Load(LoadOptions{})
-}
-
 func Load(options LoadOptions) (*Config, error) {
 	envBaseDir, err := loadDotEnv(options)
 	if err != nil {

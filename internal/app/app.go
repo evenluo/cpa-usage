@@ -83,10 +83,6 @@ type appCloseAttempt struct {
 	err  error
 }
 
-func New() (*App, error) {
-	return NewWithOptions(Options{})
-}
-
 func NewWithOptions(options Options) (*App, error) {
 	cfg, err := config.Load(config.LoadOptions{EnvFile: options.EnvFile})
 	if err != nil {
