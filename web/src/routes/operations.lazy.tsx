@@ -167,6 +167,13 @@ export function CPAInstanceMismatchBanner({ instance, isPending, onConfirm }: {
         {instance.mismatch_at ? ` at ${formatDate(instance.mismatch_at)}` : ""}. Usage ingestion and CPA reads are paused so
         the two instances' data is not mixed.
       </p>
+      {observed ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          If this appears after every CPA restart, CPA cannot persist its server ID (read-only or non-persistent config).
+          Set <code className="font-mono">server.server-id: {bound}</code> in CPA's config, restart CPA, then keep the
+          binding.
+        </p>
+      ) : null}
       {confirmingSwitch && observed ? (
         <div className="mt-3 space-y-2">
           <p className="text-xs text-red-700">
