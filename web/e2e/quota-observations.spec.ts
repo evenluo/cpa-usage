@@ -81,11 +81,9 @@ for (const { theme, disabled } of [
         ...(failed ? { error: "HTTP 503" } : { quota: observation }),
       } })
     })
-    await page.goto("/")
+    await page.goto("/?tab=capacity")
     const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
     await expect(capacity.getByRole("heading", { name: /^Live Capacity/ })).toBeAttached()
-    expect(identityReads).toBe(0)
-    await capacity.scrollIntoViewIfNeeded()
     await expect.poll(() => identityReads).toBe(1)
     const cardFor = (name: string) => capacity.locator(".group").filter({ has: page.getByRole("button", { name: `Refresh ${name}`, exact: true }) })
     const manual = cardFor("Manual account")

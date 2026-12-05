@@ -71,7 +71,7 @@ for (const theme of ["light", "dark"]) {
       if (/\/api\/v1\/quota\/(refresh|check)$/.test(request.url())) refreshCalls++
     })
 
-    await page.goto("/")
+    await page.goto("/?tab=capacity")
     const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
     await capacity.scrollIntoViewIfNeeded()
     const card = capacity.locator(".group").filter({ has: page.getByRole("button", { name: "Refresh Codex with reserve", exact: true }) })
@@ -164,7 +164,7 @@ for (const theme of ["light", "dark"]) {
       refreshed = true
       return route.fulfill({ json: { taskId: "snapshot-refresh", authIndex: account.identity, status: "completed", quota: observation } })
     })
-    await page.goto("/")
+    await page.goto("/?tab=capacity")
     const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
     await capacity.scrollIntoViewIfNeeded()
     const card = capacity.locator(".group").filter({ has: page.getByRole("button", { name: "Refresh Codex snapshot", exact: true }) })

@@ -23,15 +23,11 @@ for (const theme of ["light", "dark"]) {
       const row = { ...usageAttemptPerformance.providers.items[0], value: `${provider}-model`, label: `${provider}-model` }
       await route.fulfill({ json: { ...usageAttemptPerformance, ...row, models: { items: [row], other_count: 0 } } })
     })
-    await page.goto("/")
+    await page.goto("/?tab=health")
     const card = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: "Attempt performance", exact: true }) })
     const selector = card.getByRole("combobox", { name: "Performance provider" })
-    // Complete the independent, viewport-triggered capacity reads before
-    // asserting that changing the performance provider makes no global requests.
-    const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
-    await capacity.scrollIntoViewIfNeeded()
-    await expect.poll(() => requests.filter((request) => request.path === "/usage/identities/page").length).toBe(1)
-    await expect.poll(() => requests.filter((request) => request.path === "/quota/observations").length).toBe(1)
+    // Live Capacity lives on its own tab, so the Health tab never reads it.
+    await expect(page.getByRole("heading", { name: /^Live Capacity/ })).toHaveCount(0)
     await selector.scrollIntoViewIfNeeded()
     await expect(selector).toHaveText("provider-8")
     await selector.click()

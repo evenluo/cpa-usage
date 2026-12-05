@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { UsageDashboardSurfaces } from "@/features/usage-intelligence/surfaces"
 import type { Insight } from "@/types/api"
@@ -10,7 +9,7 @@ vi.mock("@/components/intelligence/failure-distribution", () => ({ FailureDistri
 vi.mock("@/components/intelligence/model-mappings", () => ({ ModelMappings: () => null }))
 vi.mock("@/components/intelligence/attempt-performance", () => ({ AttemptPerformance: () => <div>Performance comparison owner</div> }))
 
-import { DashboardAttention } from "./dashboard-attention"
+import { DashboardAttention, DashboardInsights } from "./dashboard-attention"
 
 function makeSurfaces(insights: UsageDashboardSurfaces["insights"]): UsageDashboardSurfaces {
   return {
@@ -25,9 +24,8 @@ function makeSurfaces(insights: UsageDashboardSurfaces["insights"]): UsageDashbo
   }
 }
 
-function attention(surfaces: UsageDashboardSurfaces, onRetryCore = vi.fn()) {
+function attention(surfaces: UsageDashboardSurfaces) {
   return {
-    onRetryCore,
     element: (
       <DashboardAttention
         surfaces={surfaces}
@@ -49,7 +47,6 @@ function attention(surfaces: UsageDashboardSurfaces, onRetryCore = vi.fn()) {
         onSelectPerformanceProvider={vi.fn()}
         isAttemptPerformanceLoading={false}
         attemptPerformanceError={null}
-        onRetryCore={onRetryCore}
         onRetryRequestHealth={vi.fn()}
         onRetryRequestEvidence={vi.fn()}
         onRetryFailureDistribution={vi.fn()}
@@ -82,18 +79,23 @@ describe("DashboardAttention", () => {
     expect(health.closest(".rounded-xl")).toContainElement(screen.getByText("Failure detail owner"))
   })
 
-  it("renders the insight rail when attention signals are ready", () => {
+  it("no longer owns the insight rail", () => {
     render(attention(makeSurfaces({ status: "ready", data: [sampleInsight] })).element)
+
+    expect(screen.queryByText("Failures cluster")).not.toBeInTheDocument()
+  })
+})
+
+describe("DashboardInsights", () => {
+  it("renders the insight rail when attention signals are ready", () => {
+    render(<DashboardInsights surfaces={makeSurfaces({ status: "ready", data: [sampleInsight] })} />)
 
     expect(screen.getByText("Failures cluster")).toBeInTheDocument()
   })
 
-  it("wires the insight error retry to the core analytics retry", async () => {
-    const onRetryCore = vi.fn()
-    render(attention(makeSurfaces({ status: "error", data: [] }), onRetryCore).element)
+  it.each(["loading", "error", "empty"] as const)("renders nothing while insights are %s", (status) => {
+    const { container } = render(<DashboardInsights surfaces={makeSurfaces({ status, data: [] })} />)
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }))
-
-    expect(onRetryCore).toHaveBeenCalledTimes(1)
+    expect(container).toBeEmptyDOMElement()
   })
 })

@@ -11,14 +11,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as RequestsRouteImport } from './routes/requests'
 
-const IndexLazyRouteImport = createFileRoute('/')()
 const LoginLazyRouteImport = createFileRoute('/login')()
 const OperationsLazyRouteImport = createFileRoute('/operations')()
 const ReferenceLazyRouteImport = createFileRoute('/reference')()
 
-const IndexLazyRoute = IndexLazyRouteImport.update({
+const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
@@ -45,14 +45,14 @@ const RequestsRoute = RequestsRouteImport.update({
 } as any).lazy(() => import('./routes/requests.lazy').then((d) => d.Route))
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
   '/reference': typeof ReferenceLazyRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
@@ -60,7 +60,7 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
@@ -75,7 +75,7 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexLazyRoute: typeof IndexLazyRoute
+  IndexRoute: typeof IndexRoute
   RequestsRoute: typeof RequestsRoute
   LoginLazyRoute: typeof LoginLazyRoute
   OperationsLazyRoute: typeof OperationsLazyRoute
@@ -88,7 +88,7 @@ declare module '@tanstack/react-router' {
       id: '/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexLazyRouteImport
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -123,7 +123,7 @@ declare module '@tanstack/react-router' {
 }
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexLazyRoute: IndexLazyRoute,
+  IndexRoute: IndexRoute,
   RequestsRoute: RequestsRoute,
   LoginLazyRoute: LoginLazyRoute,
   OperationsLazyRoute: OperationsLazyRoute,

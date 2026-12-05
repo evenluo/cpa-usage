@@ -8,10 +8,11 @@ export function buildFailureDistributionPath(provider: string): string {
   return `/usage/failures?${params.toString()}`
 }
 
-export function useFailureDistribution(provider: string) {
+export function useFailureDistribution(provider: string, enabled = true) {
   return useQuery({
     queryKey: ["usage", "failures", "24h", provider],
     queryFn: ({ signal }) => apiFetch<UsageFailureDistribution>(buildFailureDistributionPath(provider), { signal }),
+    enabled,
     staleTime: 60_000,
   })
 }

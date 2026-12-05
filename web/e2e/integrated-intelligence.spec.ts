@@ -32,12 +32,16 @@ test("fixed 24-hour diagnostics open the matching request evidence selection", a
   })
 
   await page.goto("/")
-  await expect(page.getByText("Failure breakdown", { exact: true })).toBeVisible()
-  await expect(page.getByText("Attempt performance")).toBeVisible()
-  await expect(page.getByText("Model mappings")).toBeVisible()
   await page.getByText("Token breakdown").click()
   await expect(page.getByText(/3 of 10 attempts · 1 complete · 2 with gaps/)).toBeVisible()
   await expect(page.getByText(/excluded: missing token data 7/)).toBeVisible()
+  await expect(page.getByText("Failure breakdown", { exact: true })).toHaveCount(0)
+
+  await page.getByRole("tab", { name: /Health/ }).click()
+  await expect(page).toHaveURL(/[?&]tab=health/)
+  await expect(page.getByText("Failure breakdown", { exact: true })).toBeVisible()
+  await expect(page.getByText("Attempt performance")).toBeVisible()
+  await expect(page.getByText("Model mappings")).toBeVisible()
   await page.locator("summary").filter({ hasText: "Model mappings" }).click()
   const mapping = page.getByRole("link", { name: "Inspect route-a to actual-a attempts" })
   for (const text of ["route-a", "actual-a", "provider-a"]) {
@@ -55,7 +59,7 @@ test("fixed 24-hour diagnostics open the matching request evidence selection", a
     result: "failed",
   })
 
-  await page.goto("/")
+  await page.goto("/?tab=health")
   await page.getByRole("link", { name: "Inspect successful attempts at or above p95 latency" }).click()
   await expectEvidenceSelection(page, requests, {
     windowEnd: "2026-09-07T12:00:00.123456789Z",
@@ -64,7 +68,7 @@ test("fixed 24-hour diagnostics open the matching request evidence selection", a
     result: "success",
   })
 
-  await page.goto("/")
+  await page.goto("/?tab=health")
   await page.locator("summary").filter({ hasText: "Model mappings" }).click()
   await page.getByRole("link", { name: "Inspect route-a to actual-a attempts" }).click()
   await expectEvidenceSelection(page, requests, {
@@ -152,12 +156,10 @@ test("dark responsive Live Capacity separates stored evidence and loads model su
   const requests: RecordedAPIRequest[] = []
   await installMockAPI(page, { onRequest: (request) => requests.push(request) })
 
-  await page.goto("/")
+  await page.goto("/?tab=capacity")
   await expect(page.locator("html")).toHaveClass(/dark/)
   const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
   await expect(capacity.getByRole("heading", { name: /^Live Capacity/ })).toBeAttached()
-  expect(requests.filter((request) => request.path === "/usage/identities/page")).toHaveLength(0)
-  await capacity.scrollIntoViewIfNeeded()
   await expect.poll(() => requests.filter((request) => request.path === "/usage/identities/page").length).toBe(1)
   await expect(page.getByText("Agent Codex")).toBeVisible()
   await expect(page.getByText("Unavailable", { exact: true }).first()).toBeVisible()

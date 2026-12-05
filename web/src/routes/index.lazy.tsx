@@ -1,8 +1,9 @@
-import { createLazyFileRoute } from "@tanstack/react-router"
+import { createLazyFileRoute, useNavigate } from "@tanstack/react-router"
+import { Activity, BarChart3, Gauge, type LucideIcon } from "lucide-react"
 import { KpiCard } from "@/components/intelligence/kpi-card"
 import { DashboardActivity, DashboardCharts } from "@/components/intelligence/dashboard-charts"
 import { DashboardControls } from "@/components/intelligence/dashboard-controls"
-import { DashboardAttention } from "@/components/intelligence/dashboard-attention"
+import { DashboardAttention, DashboardInsights } from "@/components/intelligence/dashboard-attention"
 import { DashboardCoreEmptyState } from "@/components/intelligence/dashboard-core-empty-state"
 import { LiveCapacityCard } from "@/components/intelligence/live-capacity-card"
 import { CanonicalTokenComposition } from "@/components/intelligence/canonical-token-composition"
@@ -11,13 +12,58 @@ import { Card, CardContent } from "@/components/ui/card"
 import { formatCost, formatCompact, formatPercent } from "@/lib/format"
 import { getCanonicalCoverageLabel } from "@/features/usage-intelligence/view-model"
 import { useUsageDashboard } from "@/features/usage-intelligence/use-usage-dashboard"
+import { resolveDashboardTab, type DashboardTab } from "@/features/usage-intelligence/dashboard-tabs"
+import { cn } from "@/lib/utils"
 
 export const Route = createLazyFileRoute("/")({
   component: DashboardPage,
 })
 
+const TAB_ITEMS: { value: DashboardTab; label: string; hint: string; icon: LucideIcon }[] = [
+  { value: "usage", label: "Usage", hint: "Follows the time range", icon: BarChart3 },
+  { value: "health", label: "Health", hint: "Last 24h", icon: Activity },
+  { value: "capacity", label: "Capacity", hint: "Live", icon: Gauge },
+]
+
+function DashboardTabBar({ active, onSelect }: { active: DashboardTab; onSelect: (tab: DashboardTab) => void }) {
+  return (
+    <div role="tablist" aria-label="Dashboard sections" className="flex max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card p-1">
+      {TAB_ITEMS.map((item) => {
+        const Icon = item.icon
+        const selected = active === item.value
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            id={`dashboard-tab-${item.value}`}
+            aria-selected={selected}
+            aria-controls="dashboard-tab-panel"
+            title={item.hint}
+            onClick={() => onSelect(item.value)}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              selected ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {item.label}
+            {item.value !== "usage" ? <span className="text-[10px] opacity-60">{item.hint}</span> : null}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function DashboardPage() {
-  const dashboard = useUsageDashboard()
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: "/" })
+  const activeTab = resolveDashboardTab(search.tab)
+  const selectTab = (tab: DashboardTab) => {
+    void navigate({ search: tab === "usage" ? {} : { tab }, replace: true })
+  }
+  const dashboard = useUsageDashboard(activeTab)
   const { summary } = dashboard.coreAnalyticsData ?? {}
   const { surfaces, viewModel, loadPlan } = dashboard
   const { providerOptions, leaderboardSortLabel, cacheReadShareCaption, cacheReadShareValue, kpiData } = viewModel
@@ -33,7 +79,15 @@ function DashboardPage() {
         provider={dashboard.provider}
         onSelectProvider={dashboard.setProvider}
         providerOptions={providerOptions}
+        headerAction={<DashboardTabBar active={activeTab} onSelect={selectTab} />}
+        showTimeControls={activeTab === "usage"}
       />
+
+      <DashboardInsights surfaces={surfaces} />
+
+      <div id="dashboard-tab-panel" role="tabpanel" aria-labelledby={`dashboard-tab-${activeTab}`} className="space-y-6">
+      {activeTab === "usage" ? (
+      <>
 
       {/* Layer 1 — Trends & distribution over the selected analysis window */}
       {surfaces.core.status === "error" ? (
@@ -131,8 +185,12 @@ function DashboardPage() {
         modelMixCostStateLabel={viewModel.modelMixCostStateLabel}
         onRetryCore={dashboard.retryCore}
       />
+      <DashboardActivity surfaces={surfaces} onRetryHeatmap={dashboard.retryHeatmap} />
+      </>
+      ) : null}
 
       {/* Performance and health — fixed 24h diagnostic window */}
+      {activeTab === "health" ? (
       <DashboardAttention
         surfaces={surfaces}
         requestEvidenceProvider={loadPlan.fixedWindow.requestEvidence.provider}
@@ -158,7 +216,6 @@ function DashboardPage() {
         attemptPerformanceData={dashboard.attemptPerformanceData}
         isAttemptPerformanceLoading={dashboard.isAttemptPerformanceLoading}
         attemptPerformanceError={dashboard.attemptPerformanceError}
-        onRetryCore={dashboard.retryCore}
         onRetryRequestHealth={dashboard.retryRequestHealth}
         onRetryRequestEvidence={dashboard.retryRequestEvidence}
         onRetryFailureDistribution={dashboard.retryFailureDistribution}
@@ -166,9 +223,11 @@ function DashboardPage() {
         onRetryModelMappingDetails={dashboard.retryModelMappingDetails}
         onRetryAttemptPerformance={dashboard.retryAttemptPerformance}
       />
-      {/* Supporting operational views keep their own time scopes. */}
-      <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} />
-      <DashboardActivity surfaces={surfaces} onRetryHeatmap={dashboard.retryHeatmap} />
+      ) : null}
+
+      {/* Live quota and concurrency keep their own refresh cadence. */}
+      {activeTab === "capacity" ? <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} /> : null}
+      </div>
     </div>
   )
 }

@@ -59,10 +59,14 @@ test("dashboard controls and evidence stay inside each responsive viewport", asy
   await expect(page.getByText("priced-model")).toBeVisible()
   await expect(page.getByText("Needs attention", { exact: true })).toBeVisible()
   await expect(page.getByText("Pricing Missing")).toBeVisible()
+  expect(identityReads).toBe(0)
+  await expectNoDocumentOverflow(page)
+
+  await page.getByRole("tab", { name: /Capacity/ }).click()
   const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
   await expect(capacity.getByRole("heading", { name: /^Live Capacity/ })).toBeAttached()
-  expect(identityReads).toBe(0)
-  await capacity.scrollIntoViewIfNeeded()
+  // Needs-attention signals stay visible above every tab.
+  await expect(page.getByText("Needs attention", { exact: true })).toBeVisible()
   await expect.poll(() => identityReads).toBe(1)
   await expect(page.getByText("Agent Codex")).toBeVisible()
   await expect(page.getByText("Plus", { exact: true })).toBeVisible()
@@ -88,6 +92,9 @@ test("dashboard controls and evidence stay inside each responsive viewport", asy
       return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
     }))
     .toEqual([255, 255, 255])
+  await expectNoDocumentOverflow(page)
+
+  await page.getByRole("tab", { name: /Health/ }).click()
   await expect(page.getByText("Request evidence")).toBeVisible()
   await expect(page.getByText("Agent API Key").first()).toBeVisible()
   const evidenceCard = page.getByText("Request evidence").locator("xpath=ancestor::*[contains(@class,'rounded-xl')][1]")
