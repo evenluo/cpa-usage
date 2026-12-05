@@ -73,7 +73,7 @@ describe("PriceSyncPanel", () => {
     render(<PriceSyncPanel />)
     await user.click(screen.getByRole("button", { name: "Preview changes" }))
 
-    const selectAll = screen.getByRole("checkbox", { name: "Select all catalog rows" })
+    const selectAll = screen.getByRole("checkbox", { name: "Select all (3)" })
     expect(selectAll).not.toBeChecked()
     expect((selectAll as HTMLInputElement).indeterminate).toBe(true)
 
@@ -83,10 +83,10 @@ describe("PriceSyncPanel", () => {
     await user.click(selectAll)
     expect(screen.getByRole("button", { name: "Apply 0 selected" })).toBeDisabled()
 
-    await user.click(screen.getByRole("button", { name: "+ All changed (1)" }))
+    await user.click(screen.getByRole("button", { name: "Select changed (1)" }))
     expect(screen.getByRole("checkbox", { name: "Apply catalog rates to gpt-5" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Apply catalog rates to new-model" })).not.toBeChecked()
-    await user.click(screen.getByRole("button", { name: "+ All new (2)" }))
+    await user.click(screen.getByRole("button", { name: "Select new (2)" }))
     expect(screen.getByRole("checkbox", { name: "Apply catalog rates to flagged" })).toBeChecked()
     expect(screen.getByRole("button", { name: "Apply 3 selected" })).toBeInTheDocument()
   })
