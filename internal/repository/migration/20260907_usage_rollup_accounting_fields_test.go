@@ -121,6 +121,10 @@ func TestAccountingUpgradeInitializesHistoryWithoutResettingCoverage(t *testing.
 			if !db.Migrator().HasIndex("usage_rollups_hourly", "uniq_usage_rollups_hourly_dimensions") || !db.Migrator().HasIndex("usage_rollups_hourly", "idx_usage_rollups_hourly_bucket_provider") {
 				t.Fatal("rollup indexes were not preserved")
 			}
+			// The current entity also carries columns added by later migrations.
+			if err := addUsageUpstreamObservationFieldsMigration(db); err != nil {
+				t.Fatal(err)
+			}
 			newBucket := bucket2.Add(time.Hour)
 			if err := db.Create(&entities.UsageRollupHourly{
 				BucketStart: newBucket, Provider: "p", Model: "m3", AuthType: "oauth", AuthIndex: "a", APIKeyIdentity: "",

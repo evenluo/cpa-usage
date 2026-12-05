@@ -1,0 +1,65 @@
+{
+  "timestamp": "2026-12-04T08:00:00Z",
+  "latency_ms": 1200,
+  "ttft_ms": 200,
+  "source": "fixture-account",
+  "auth_index": "fixture-auth",
+  "tokens": {
+    "input_tokens": 100,
+    "output_tokens": 30,
+    "reasoning_tokens": 12,
+    "cached_tokens": 40,
+    "cache_read_tokens": 40,
+    "cache_read_tokens_present": true,
+    "cache_creation_tokens": 0,
+    "total_tokens": 130
+  },
+  "failed": false,
+  "generate": true,
+  "stream": true,
+  "fail": {
+    "status_code": 200,
+    "body": ""
+  },
+  "accounting_version": 2,
+  "token_breakdown": {
+    "schema_version": 2,
+    "quality": "complete",
+    "total_tokens": 130,
+    "input": {
+      "total_tokens": 100,
+      "uncached_tokens": 60,
+      "cache_read_tokens": 40,
+      "cache_write_tokens": 0
+    },
+    "output": {
+      "total_tokens": 30,
+      "non_reasoning_tokens": 18,
+      "reasoning_tokens": 12
+    },
+    "unclassified_tokens": 0
+  },
+  "provider": "openai-compatibility",
+  "executor_type": "OpenAICompatExecutor",
+  "model": "fixture-model",
+  "alias": "fixture-alias",
+  "endpoint": "/v1/chat/completions",
+  "auth_type": "apikey",
+  "api_key": "fixture-key",
+  "is_native_key": true,
+  "request_id": "fixture-request",
+  "execution_id": "DEFERRED_EXECUTION",
+  "trace_id": "DEFERRED_TRACE",
+  "reasoning_effort": "",
+  "service_tier": "priority",
+  "effective_service_tier": "priority",
+  "upstream_service_tier": "flex",
+  "response_model": "fixture-model",
+  "cost_details": {
+    "cost": 0.0042,
+    "is_byok": true,
+    "upstream_inference_cost": 0.084,
+    "upstream_inference_prompt_cost": 0.05,
+    "upstream_inference_completions_cost": 0.034
+  }
+}

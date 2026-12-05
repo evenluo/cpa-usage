@@ -41,7 +41,7 @@ function workbenchResult(overrides: Partial<UseReferenceDataWorkbenchResult> = {
     clearEdit: vi.fn(),
     models: ["gpt-5"],
     pricingMap: new Map(),
-    getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "" })),
+    getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "" })),
     updateDraft: vi.fn(),
     saveRate: vi.fn(),
     savingModel: null,

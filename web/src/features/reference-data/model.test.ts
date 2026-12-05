@@ -70,6 +70,8 @@ const configuredPricing: PricingEntry = {
   prompt_price_per_1m: 1,
   completion_price_per_1m: 2,
   cache_price_per_1m: 0.5,
+  cache_write_price_per_1m: 0.625,
+  cache_write_1h_price_per_1m: null,
 }
 
 describe("Reference Data feature model", () => {
@@ -174,36 +176,45 @@ describe("Reference Data feature model", () => {
 
     expect(models).toEqual(["missing-model", "configured-model"])
     expect(countMissingCostRates(models, pricingMap)).toBe(1)
-    expect(getCostRateDraft("configured-model", pricingMap, {})).toEqual({ prompt: "1", completion: "2", cache: "0.5" })
-    expect(getCostRateDraft("missing-model", pricingMap, {})).toEqual({ prompt: "", completion: "", cache: "" })
-    expect(getCostRateDraft("configured-model", pricingMap, { "configured-model": { prompt: "3", completion: "4", cache: "5" } })).toEqual({ prompt: "3", completion: "4", cache: "5" })
+    expect(getCostRateDraft("configured-model", pricingMap, {})).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "" })
+    expect(getCostRateDraft("missing-model", pricingMap, {})).toEqual({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "" })
+    expect(getCostRateDraft("configured-model", pricingMap, { "configured-model": { prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "" } })).toEqual({ prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "" })
     expect(nextCostRateDrafts("configured-model", pricingMap, {}, "prompt", "9")).toEqual({
-      "configured-model": { prompt: "9", completion: "2", cache: "0.5" },
+      "configured-model": { prompt: "9", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "" },
     })
   })
 
   it("requires complete non-negative Cost Rate drafts before building save payloads", () => {
-    expect(validateCostRateDraft({ prompt: "", completion: "1", cache: "0" })).toEqual({ valid: false, reason: "missing" })
-    expect(validateCostRateDraft({ prompt: "1", completion: "-1", cache: "0" })).toEqual({ valid: false, reason: "invalid" })
+    expect(validateCostRateDraft({ prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "missing" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "-1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "invalid" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "-2", cacheWrite1h: "" })).toEqual({ valid: false, reason: "invalid" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "2" })).toEqual({
+      valid: true,
+      prices: { prompt: 1, completion: 1, cache: 0, cacheWrite: null, cacheWrite1h: 2 },
+    })
 
-    const result = validateCostRateDraft({ prompt: "1", completion: "2.5", cache: "0" })
-    expect(result).toEqual({ valid: true, prices: [1, 2.5, 0] })
+    const result = validateCostRateDraft({ prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "" })
+    expect(result).toEqual({ valid: true, prices: { prompt: 1, completion: 2.5, cache: 0, cacheWrite: null, cacheWrite1h: null } })
     if (result.valid) {
       expect(buildCostRateSavePayload("configured-model", result.prices)).toEqual({
         model: "configured-model",
         prompt_price_per_1m: 1,
         completion_price_per_1m: 2.5,
         cache_price_per_1m: 0,
+        cache_write_price_per_1m: null,
+        cache_write_1h_price_per_1m: null,
       })
     }
-    expect(buildCostRateSaveCommand("configured-model", { prompt: "", completion: "1", cache: "0" })).toEqual({ valid: false, reason: "missing" })
-    expect(buildCostRateSaveCommand("configured-model", { prompt: "1", completion: "2.5", cache: "0" })).toEqual({
+    expect(buildCostRateSaveCommand("configured-model", { prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "missing" })
+    expect(buildCostRateSaveCommand("configured-model", { prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({
       valid: true,
       payload: {
         model: "configured-model",
         prompt_price_per_1m: 1,
         completion_price_per_1m: 2.5,
         cache_price_per_1m: 0,
+        cache_write_price_per_1m: null,
+        cache_write_1h_price_per_1m: null,
       },
     })
   })

@@ -19,6 +19,10 @@ type pricingEntryResponse struct {
 	PromptPricePer1M     float64 `json:"prompt_price_per_1m"`
 	CompletionPricePer1M float64 `json:"completion_price_per_1m"`
 	CachePricePer1M      float64 `json:"cache_price_per_1m"`
+	// Optional; null keeps cache writes at the prompt rate and 1h writes at
+	// the cache-write rate.
+	CacheWritePricePer1M   *float64 `json:"cache_write_price_per_1m"`
+	CacheWrite1hPricePer1M *float64 `json:"cache_write_1h_price_per_1m"`
 }
 
 type pricingListResponse struct {
@@ -30,6 +34,10 @@ type updatePricingRequest struct {
 	PromptPricePer1M     float64 `json:"prompt_price_per_1m"`
 	CompletionPricePer1M float64 `json:"completion_price_per_1m"`
 	CachePricePer1M      float64 `json:"cache_price_per_1m"`
+	// Optional; null keeps cache writes at the prompt rate and 1h writes at
+	// the cache-write rate.
+	CacheWritePricePer1M   *float64 `json:"cache_write_price_per_1m"`
+	CacheWrite1hPricePer1M *float64 `json:"cache_write_1h_price_per_1m"`
 }
 
 func registerPricingRoutes(router gin.IRoutes, pricingProvider service.PricingProvider) {
@@ -63,10 +71,12 @@ func registerPricingRoutes(router gin.IRoutes, pricingProvider service.PricingPr
 		response := make([]pricingEntryResponse, 0, len(settings))
 		for _, setting := range settings {
 			response = append(response, pricingEntryResponse{
-				Model:                setting.Model,
-				PromptPricePer1M:     setting.PromptPricePer1M,
-				CompletionPricePer1M: setting.CompletionPricePer1M,
-				CachePricePer1M:      setting.CachePricePer1M,
+				Model:                  setting.Model,
+				PromptPricePer1M:       setting.PromptPricePer1M,
+				CompletionPricePer1M:   setting.CompletionPricePer1M,
+				CachePricePer1M:        setting.CachePricePer1M,
+				CacheWritePricePer1M:   setting.CacheWritePricePer1M,
+				CacheWrite1hPricePer1M: setting.CacheWrite1hPricePer1M,
 			})
 		}
 		c.JSON(http.StatusOK, pricingListResponse{Pricing: response})
@@ -124,10 +134,12 @@ func updatePricing(c *gin.Context, pricingProvider service.PricingProvider, path
 	}
 
 	setting, err := pricingProvider.UpdatePricing(c.Request.Context(), servicedto.UpdatePricingInput{
-		Model:                model,
-		PromptPricePer1M:     request.PromptPricePer1M,
-		CompletionPricePer1M: request.CompletionPricePer1M,
-		CachePricePer1M:      request.CachePricePer1M,
+		Model:                  model,
+		PromptPricePer1M:       request.PromptPricePer1M,
+		CompletionPricePer1M:   request.CompletionPricePer1M,
+		CachePricePer1M:        request.CachePricePer1M,
+		CacheWritePricePer1M:   request.CacheWritePricePer1M,
+		CacheWrite1hPricePer1M: request.CacheWrite1hPricePer1M,
 	})
 	if err != nil {
 		if errors.Is(err, service.ErrModelNotUsed) || errors.Is(err, service.ErrModelRequired) || errors.Is(err, service.ErrPricesMustBeNonNegative) {
@@ -139,9 +151,11 @@ func updatePricing(c *gin.Context, pricingProvider service.PricingProvider, path
 	}
 
 	c.JSON(http.StatusOK, pricingEntryResponse{
-		Model:                setting.Model,
-		PromptPricePer1M:     setting.PromptPricePer1M,
-		CompletionPricePer1M: setting.CompletionPricePer1M,
-		CachePricePer1M:      setting.CachePricePer1M,
+		Model:                  setting.Model,
+		PromptPricePer1M:       setting.PromptPricePer1M,
+		CompletionPricePer1M:   setting.CompletionPricePer1M,
+		CachePricePer1M:        setting.CachePricePer1M,
+		CacheWritePricePer1M:   setting.CacheWritePricePer1M,
+		CacheWrite1hPricePer1M: setting.CacheWrite1hPricePer1M,
 	})
 }

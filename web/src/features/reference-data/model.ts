@@ -4,6 +4,18 @@ export interface CostRateDraft {
   prompt: string
   completion: string
   cache: string
+  /** Optional; empty keeps cache writes at the prompt rate. */
+  cacheWrite: string
+  /** Optional; empty keeps 1h cache writes at the cache-write rate. */
+  cacheWrite1h: string
+}
+
+export interface CostRatePrices {
+  prompt: number
+  completion: number
+  cache: number
+  cacheWrite: number | null
+  cacheWrite1h: number | null
 }
 
 export type CostRateDrafts = Record<string, CostRateDraft>
@@ -38,7 +50,7 @@ export interface ReferenceKeyRow {
 }
 
 export type CostRateValidation =
-  | { valid: true; prices: [number, number, number] }
+  | { valid: true; prices: CostRatePrices }
   | { valid: false; reason: "missing" | "invalid" }
 
 export function normalizeAPIKeyRows(apiKeys: APIKeyAliasTarget[] = []): ReferenceKeyRow[] {
@@ -166,6 +178,8 @@ export function getCostRateDraft(
     prompt: existing ? String(existing.prompt_price_per_1m) : "",
     completion: existing ? String(existing.completion_price_per_1m) : "",
     cache: existing ? String(existing.cache_price_per_1m) : "",
+    cacheWrite: existing?.cache_write_price_per_1m != null ? String(existing.cache_write_price_per_1m) : "",
+    cacheWrite1h: existing?.cache_write_1h_price_per_1m != null ? String(existing.cache_write_1h_price_per_1m) : "",
   }
 }
 
@@ -186,19 +200,25 @@ export function validateCostRateDraft(draft: CostRateDraft): CostRateValidation 
   if ([draft.prompt, draft.completion, draft.cache].some((value) => value.trim() === "")) {
     return { valid: false, reason: "missing" }
   }
-  const prices = [draft.prompt, draft.completion, draft.cache].map(Number) as [number, number, number]
-  if (prices.some((price) => !Number.isFinite(price) || price < 0)) {
+  const required = [draft.prompt, draft.completion, draft.cache].map(Number)
+  const optional = [draft.cacheWrite, draft.cacheWrite1h].map((value) => (value.trim() === "" ? null : Number(value)))
+  if ([...required, ...optional].some((price) => price !== null && (!Number.isFinite(price) || price < 0))) {
     return { valid: false, reason: "invalid" }
   }
-  return { valid: true, prices }
+  return {
+    valid: true,
+    prices: { prompt: required[0], completion: required[1], cache: required[2], cacheWrite: optional[0], cacheWrite1h: optional[1] },
+  }
 }
 
-export function buildCostRateSavePayload(model: string, prices: [number, number, number]): PricingEntry {
+export function buildCostRateSavePayload(model: string, prices: CostRatePrices): PricingEntry {
   return {
     model,
-    prompt_price_per_1m: prices[0],
-    completion_price_per_1m: prices[1],
-    cache_price_per_1m: prices[2],
+    prompt_price_per_1m: prices.prompt,
+    completion_price_per_1m: prices.completion,
+    cache_price_per_1m: prices.cache,
+    cache_write_price_per_1m: prices.cacheWrite,
+    cache_write_1h_price_per_1m: prices.cacheWrite1h,
   }
 }
 

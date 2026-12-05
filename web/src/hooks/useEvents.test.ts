@@ -57,10 +57,10 @@ describe("fetchEvents", () => {
       latency_ms: 10,
       ttft_ms: 2,
       attempt_facts: {
-        generate: true, stream: true, request_service_tier: null, response_service_tier: null, output_tps: 100, end_to_end_output_tps: 80,
+        generate: true, stream: true, request_service_tier: null, response_service_tier: null, effective_service_tier: null, upstream_service_tier: null, response_model: null, upstream_cost: null, output_tps: 100, end_to_end_output_tps: 80,
         accounting: {
           state: "valid", quality: "complete", total_tokens: 2,
-          input: { total_tokens: 1, uncached_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0 },
+          input: { total_tokens: 1, uncached_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
           output: { total_tokens: 1, non_reasoning_tokens: 1, reasoning_tokens: 0 }, unclassified_tokens: 0,
         },
       },
@@ -122,10 +122,10 @@ describe("fetchEvents", () => {
         latency_ms: 10,
         ttft_ms: 2,
         attempt_facts: {
-          generate: true, stream: true, request_service_tier: null, response_service_tier: null, output_tps: 100, end_to_end_output_tps: 80,
+          generate: true, stream: true, request_service_tier: null, response_service_tier: null, effective_service_tier: null, upstream_service_tier: null, response_model: null, upstream_cost: null, output_tps: 100, end_to_end_output_tps: 80,
           accounting: {
             state: "valid", quality: "complete", total_tokens: 2,
-            input: { total_tokens: 1, uncached_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0 },
+            input: { total_tokens: 1, uncached_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
             output: { total_tokens: 1, non_reasoning_tokens: 1, reasoning_tokens: 0 }, unclassified_tokens: 0,
           },
         },

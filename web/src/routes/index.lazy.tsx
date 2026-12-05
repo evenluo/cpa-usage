@@ -65,6 +65,17 @@ function DashboardPage() {
           sparkline={kpiData?.cost}
           isLoading={surfaces.kpis.status === "loading"}
           tone="terracotta"
+          details={
+            summary && summary.upstream_cost.attempts > 0 ? (
+              <p
+                className="mt-1 text-xs text-muted-foreground"
+                title="Amount the upstream reported charging, summed over attempts that reported it. Cost above is the local rate-card estimate."
+                data-testid="kpi-upstream-cost"
+              >
+                Upstream-reported {formatCost(summary.upstream_cost.total_usd)} · {summary.upstream_cost.attempts.toLocaleString("en")} attempts
+              </p>
+            ) : undefined
+          }
         />
         <KpiCard
           label="Tokens"

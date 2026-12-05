@@ -241,7 +241,7 @@ export function ReferencePage() {
                 return (
                   <div
                     key={model}
-                    className="grid items-end gap-3 rounded-lg border border-border p-3 md:grid-cols-[1fr_120px_120px_120px_auto]"
+                    className="grid items-end gap-3 rounded-lg border border-border p-3 md:grid-cols-[1fr_repeat(5,104px)_auto]"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{model}</p>
@@ -252,6 +252,20 @@ export function ReferencePage() {
                     <RateInput label="Prompt" value={draft.prompt} onChange={(value) => updateDraft(model, "prompt", value)} />
                     <RateInput label="Completion" value={draft.completion} onChange={(value) => updateDraft(model, "completion", value)} />
                     <RateInput label="Cache" value={draft.cache} onChange={(value) => updateDraft(model, "cache", value)} />
+                    <RateInput
+                      label="Cache write"
+                      value={draft.cacheWrite}
+                      placeholder="= Prompt"
+                      title="Optional rate for cache-write input. Empty keeps the prompt rate."
+                      onChange={(value) => updateDraft(model, "cacheWrite", value)}
+                    />
+                    <RateInput
+                      label="Cache write 1h"
+                      value={draft.cacheWrite1h}
+                      placeholder="= Cache write"
+                      title="Optional rate for 1-hour TTL cache writes. Empty keeps the cache-write rate."
+                      onChange={(value) => updateDraft(model, "cacheWrite1h", value)}
+                    />
                     <Button
                       variant="outline"
                       size="sm"
