@@ -280,7 +280,7 @@ func TestFetchModelsHandlesModelNonSuccessStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case cpaManagementClientAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			http.Error(w, `{"error":"unavailable"}`, http.StatusBadGateway)
 		default:
@@ -294,13 +294,16 @@ func TestFetchModelsHandlesModelNonSuccessStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-success status error")
 	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
+	}
 }
 
 func TestFetchModelsRejectsRedirectStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case cpaManagementClientAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			w.WriteHeader(http.StatusFound)
 			_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
@@ -315,13 +318,16 @@ func TestFetchModelsRejectsRedirectStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected redirect status error")
 	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
+	}
 }
 
 func TestFetchModelsRejectsInvalidModelsJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case cpaManagementClientAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`not-json`))
@@ -335,6 +341,9 @@ func TestFetchModelsRejectsInvalidModelsJSON(t *testing.T) {
 	_, err := client.FetchModels(context.Background())
 	if err == nil {
 		t.Fatal("expected invalid json error")
+	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
 	}
 }
 
