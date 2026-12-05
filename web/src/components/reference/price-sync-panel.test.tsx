@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useApplyPriceSync, usePriceSyncPreview, usePricing } from "@/hooks/usePricing"
@@ -43,7 +43,8 @@ afterEach(cleanup)
 describe("PriceSyncPanel", () => {
   it("previews the chosen catalog and applies only confirmed rows", async () => {
     const user = userEvent.setup()
-    render(<PriceSyncPanel />)
+    const onApplied = vi.fn()
+    render(<PriceSyncPanel onApplied={onApplied} />)
 
     await user.click(screen.getByRole("radio", { name: "models.dev" }))
     await user.click(screen.getByRole("button", { name: "Preview changes" }))
@@ -64,6 +65,19 @@ describe("PriceSyncPanel", () => {
     await user.click(screen.getByRole("button", { name: "Apply 2 selected" }))
     expect(applyMutate).toHaveBeenLastCalledWith([preview.models[0].proposed, preview.models[1].proposed])
     expect(toast.success).toHaveBeenCalledWith("Saved 2 cost rates")
+    expect(onApplied).toHaveBeenCalledWith(["new-model", "gpt-5"])
+  })
+
+  it("drops a preview response that arrives after the source switched", async () => {
+    const user = userEvent.setup()
+    let resolve: (value: PriceSyncPreview) => void = () => {}
+    previewMutate.mockReturnValueOnce(new Promise<PriceSyncPreview>((done) => { resolve = done }))
+    render(<PriceSyncPanel />)
+
+    await user.click(screen.getByRole("button", { name: "Preview changes" }))
+    await user.click(screen.getByRole("radio", { name: "models.dev" }))
+    await act(async () => resolve(preview))
+    expect(screen.queryByRole("button", { name: /Apply/ })).not.toBeInTheDocument()
   })
 
   it("drops a preview when stored rates change or the source switches", async () => {

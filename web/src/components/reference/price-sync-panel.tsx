@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useToast } from "@/components/providers/toast-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,7 +29,12 @@ const STATUS_BADGES: Record<PriceSyncModel["status"], { label: string; variant: 
  * Previews a public price catalog against stored Cost Rates. Nothing is saved
  * until the operator applies the checked rows.
  */
-export function PriceSyncPanel() {
+export interface PriceSyncPanelProps {
+  /** Called with the models whose catalog rates were saved. */
+  onApplied?: (models: string[]) => void
+}
+
+export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
   const toast = useToast()
   const [source, setSource] = useState<PriceSyncSource>("litellm")
   const [taken, setTaken] = useState<{ preview: PriceSyncPreview; pricingVersion: unknown } | null>(null)
@@ -44,18 +49,26 @@ export function PriceSyncPanel() {
   const stale = taken !== null && taken.pricingVersion !== pricingVersion
   const preview = stale ? null : (taken?.preview ?? null)
 
+  // Each preview request and each clear bumps this, so a response that
+  // arrives after the source switched (or a newer request) is dropped.
+  const requestGeneration = useRef(0)
+
   const clearPreview = () => {
+    requestGeneration.current += 1
     setTaken(null)
     setSelected(new Set())
   }
 
   const loadPreview = async () => {
+    clearPreview()
+    const generation = requestGeneration.current
     try {
       const result = await previewMutation.mutateAsync(source)
+      if (generation !== requestGeneration.current) return
       setTaken({ preview: result, pricingVersion })
       setSelected(defaultPriceSyncSelection(result.models))
     } catch {
-      clearPreview()
+      if (generation === requestGeneration.current) clearPreview()
     }
   }
 
@@ -73,6 +86,7 @@ export function PriceSyncPanel() {
     const entries = selectedPriceSyncEntries(preview.models, selected)
     if (entries.length === 0) return
     const result = await applyMutation.mutateAsync(entries)
+    if (result.applied.length > 0) onApplied?.(result.applied)
     if (result.failed.length === 0) {
       toast.success(`Saved ${result.applied.length} cost rate${result.applied.length === 1 ? "" : "s"}`)
     } else {

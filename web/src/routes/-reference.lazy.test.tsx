@@ -50,6 +50,7 @@ function workbenchResult(overrides: Partial<UseReferenceDataWorkbenchResult> = {
     getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })),
     updateDraft: vi.fn(),
     saveRate: vi.fn(),
+    discardDrafts: vi.fn(),
     savingModel: null,
     ...overrides,
   }

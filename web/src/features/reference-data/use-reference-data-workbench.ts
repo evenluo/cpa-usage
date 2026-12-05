@@ -53,6 +53,8 @@ export interface UseReferenceDataWorkbenchResult {
   getDraft: (model: string) => CostRateDraft
   updateDraft: (model: string, field: keyof CostRateDraft, value: string) => void
   saveRate: (model: string) => Promise<void>
+  /** Drops edit drafts so the rows show stored rates again (after a catalog sync saved them). */
+  discardDrafts: (models: string[]) => void
   savingModel: string | null
 }
 
@@ -202,6 +204,14 @@ export function useReferenceDataWorkbench(): UseReferenceDataWorkbenchResult {
     setDrafts((prev) => nextCostRateDrafts(model, pricingMap, prev, field, value))
   }
 
+  function discardDrafts(models: string[]) {
+    setDrafts((prev) => {
+      const next = { ...prev }
+      for (const model of models) delete next[model]
+      return next
+    })
+  }
+
   async function saveRate(model: string) {
     const command = buildCostRateSaveCommand(model, getDraft(model))
     if (!command.valid) {
@@ -248,6 +258,7 @@ export function useReferenceDataWorkbench(): UseReferenceDataWorkbenchResult {
     getDraft,
     updateDraft,
     saveRate,
+    discardDrafts,
     savingModel,
   }
 }
