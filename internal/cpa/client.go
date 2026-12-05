@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -194,21 +193,6 @@ func (c *Client) FetchExternalAPIKeys(ctx context.Context) (*response.ExternalAP
 			result.Payload.ExternalAPIKeys = nil
 			return result, nil
 		}
-		return result, err
-	}
-	return result, nil
-}
-
-func (c *Client) FetchUsageQueue(ctx context.Context, count int) (*response.UsageQueueResult, error) {
-	result := &response.UsageQueueResult{}
-	if count <= 0 {
-		return result, fmt.Errorf("usage queue count must be positive")
-	}
-	queryPath := cpaManagementUsageQueueEndpoint + "?count=" + url.QueryEscape(strconv.Itoa(count))
-	statusCode, body, err := c.doManagementJSONRequest(ctx, queryPath, &result.Payload, "usage queue")
-	result.StatusCode = statusCode
-	result.Body = body
-	if err != nil {
 		return result, err
 	}
 	return result, nil

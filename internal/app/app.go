@@ -116,7 +116,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		ErrorBackoff: cfg.RedisQueueErrorBackoff,
 	})
 	redisSubscriptions := poller.NewRedisSubscriptions(
-		cpa.NewRedisQueueClientWithOptions(service.InstanceGuardedRedisQueueOptions(cfg, instanceGuard)),
+		cpa.NewRedisQueueClientWithOptions(service.RedisQueueOptionsFromConfig(cfg)),
 		newInstanceGuardedSubscriptionSink(syncService, instanceGuard),
 		newInstanceGuardedCredentialErrorSink(syncService, instanceGuard),
 		poller.RedisSubscriptionsConfig{

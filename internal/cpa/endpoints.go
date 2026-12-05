@@ -16,7 +16,6 @@ const (
 	// cpaManagementProviderKeyGroupsEndpoint is the v8 config node api-keys.<family>:
 	// grouped upstream provider keys with CPA-injected auth_index on each key.
 	cpaManagementProviderKeyGroupsEndpoint = "/v8/management/config/api-keys/"
-	cpaManagementUsageQueueEndpoint        = "/v8/management/observability/usage/queue"
 	cpaManagementInFlightEndpoint          = "/v8/management/observability/requests/in-flight"
 	cpaManagementServerIDEndpoint          = "/v8/management/server/server-id"
 	cpaManagementAPICallEndpoint           = "/v8/management/requests/api-call"

@@ -55,21 +55,6 @@ func TestRedisSubscriptionStreamsMessagesUntilConnectionCloses(t *testing.T) {
 	}
 }
 
-func TestRedisSubscriptionClassifiesUnsupportedChannel(t *testing.T) {
-	server := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
-		reader := bufio.NewReader(conn)
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "+OK\r\n")
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "-ERR unknown command 'subscribe'\r\n")
-	})
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{BaseURL: server.URL, ManagementKey: "secret", Timeout: time.Second})
-	err := client.Subscribe(ctxWithTimeout(t), RedisSubscription{Channel: ManagementErrorsChannel, Message: func(string) {}})
-	if !errors.Is(err, ErrRedisSubscriptionUnsupported) {
-		t.Fatalf("expected unsupported error, got %v", err)
-	}
-}
-
 func TestRedisSubscriptionClassifiesAuthFailure(t *testing.T) {
 	server := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
 		reader := bufio.NewReader(conn)

@@ -55,21 +55,13 @@ func NewInstanceGuardedSyncService(db *gorm.DB, cfg config.Config, guard *cpa.In
 	return NewSyncServiceWithOptions(db, SyncServiceOptions{
 		BaseURL:       cfg.CPABaseURL,
 		Client:        cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify).WithInstanceGuard(guard),
-		RedisQueue:    cpa.NewRedisQueueClientWithOptions(InstanceGuardedRedisQueueOptions(cfg, guard)),
+		RedisQueue:    cpa.NewRedisQueueClientWithOptions(RedisQueueOptionsFromConfig(cfg)),
 		RedisQueueKey: cfg.RedisQueueKey,
 	})
 }
 
 // RedisQueueOptionsFromConfig is shared by the LPOP drain and the SUBSCRIBE
 // runner so both reach the same CPA management data stream.
-// InstanceGuardedRedisQueueOptions is RedisQueueOptionsFromConfig with the
-// shared instance guard admitting HTTP fallback queue responses.
-func InstanceGuardedRedisQueueOptions(cfg config.Config, guard *cpa.InstanceGuard) cpa.RedisQueueOptions {
-	opts := RedisQueueOptionsFromConfig(cfg)
-	opts.InstanceGuard = guard
-	return opts
-}
-
 func RedisQueueOptionsFromConfig(cfg config.Config) cpa.RedisQueueOptions {
 	return cpa.RedisQueueOptions{
 		BaseURL:       cfg.CPABaseURL,

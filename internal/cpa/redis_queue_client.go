@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/url"
 	"strconv"
@@ -18,33 +17,13 @@ import (
 
 var ErrRedisQueueAuth = errors.New("redis queue auth failed")
 
-type redisQueueSyncMode string
-
-type redisQueueEffectState uint8
-
-const (
-	redisQueueSyncModeRedis redisQueueSyncMode = "redis"
-	redisQueueSyncModeHTTP  redisQueueSyncMode = "http"
-
-	redisQueueEffectNotStarted redisQueueEffectState = iota
-	redisQueueEffectMayHaveStarted
-)
-
-type redisQueuePopResult struct {
-	messages    []string
-	err         error
-	effectState redisQueueEffectState
-}
-
 type RedisQueueClient struct {
 	address       string
 	managementKey string
 	timeout       time.Duration
 	queueKey      string
 	batchSize     int
-	httpClient    *Client
 	mu            sync.Mutex
-	syncMode      redisQueueSyncMode
 	dial          func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
@@ -57,9 +36,6 @@ type RedisQueueOptions struct {
 	BatchSize     int
 	TLS           bool
 	TLSSkipVerify bool
-	// InstanceGuard admits HTTP fallback queue responses by their server ID
-	// before any popped record is used; nil disables the check.
-	InstanceGuard *InstanceGuard
 }
 
 func NewRedisQueueClientWithOptions(opts RedisQueueOptions) *RedisQueueClient {
@@ -89,7 +65,6 @@ func NewRedisQueueClientWithOptions(opts RedisQueueOptions) *RedisQueueClient {
 		timeout:       opts.Timeout,
 		queueKey:      strings.TrimSpace(opts.QueueKey),
 		batchSize:     opts.BatchSize,
-		httpClient:    NewClient(opts.BaseURL, opts.ManagementKey, opts.Timeout, opts.TLSSkipVerify).WithInstanceGuard(opts.InstanceGuard),
 		dial:          dial,
 	}
 }
@@ -111,90 +86,38 @@ func (c *RedisQueueClient) PopUsage(ctx context.Context) ([]string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	switch c.syncMode {
-	case redisQueueSyncModeRedis:
-		result := c.popUsageOverRedis(ctx)
-		return result.messages, result.err
-	case redisQueueSyncModeHTTP:
-		return c.popUsageOverHTTP(ctx)
+	messages, err := c.popUsageOverRedis(ctx)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("usage queue sync stopped: %w", err)
+		}
+		return nil, fmt.Errorf("usage queue sync failed: %w", err)
 	}
-
-	result := c.popUsageOverRedis(ctx)
-	if result.err == nil {
-		c.syncMode = redisQueueSyncModeRedis
-		slog.Info("usage queue sync used redis protocol", "message_count", len(result.messages))
-		return result.messages, nil
-	}
-	slog.Error("usage queue sync failed to use redis protocol", "redis_error", result.err.Error())
-	if errors.Is(result.err, context.Canceled) || errors.Is(result.err, context.DeadlineExceeded) {
-		return nil, fmt.Errorf("usage queue sync stopped: %w", result.err)
-	}
-	if result.effectState == redisQueueEffectMayHaveStarted {
-		return nil, fmt.Errorf("usage queue sync failed after redis queue pop may have started: %w", result.err)
-	}
-	if !c.canFallbackToHTTP() {
-		return nil, fmt.Errorf("usage queue sync failed: %w; http usage queue fallback not possible", result.err)
-	}
-
-	messages, fallbackErr := c.popUsageOverHTTP(ctx)
-	if fallbackErr != nil {
-		return nil, fmt.Errorf("usage queue sync failed: %w; http usage queue fallback failed: %w", result.err, fallbackErr)
-	}
-	c.syncMode = redisQueueSyncModeHTTP
-	slog.Info("usage queue sync used http protocol", "message_count", len(messages))
 	return messages, nil
 }
 
-func (c *RedisQueueClient) popUsageOverRedis(ctx context.Context) redisQueuePopResult {
+func (c *RedisQueueClient) popUsageOverRedis(ctx context.Context) ([]string, error) {
 	operationCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	conn, reader, stopCancellation, err := c.openAuthenticatedConnection(operationCtx)
 	if err != nil {
-		return redisQueuePopResult{err: err}
+		return nil, err
 	}
 	defer stopCancellation()
 	defer conn.Close()
 
-	result := redisQueuePopResult{effectState: redisQueueEffectMayHaveStarted}
 	if err := writeRESPCommand(conn, cpaManagementRedisPopCommand, c.queueKey, strconv.Itoa(c.batchSize)); err != nil {
-		result.err = fmt.Errorf("write redis queue pop command: %w", connectionContextError(operationCtx, err))
-		return result
+		return nil, fmt.Errorf("write redis queue pop command (pop may have started): %w", connectionContextError(operationCtx, err))
 	}
 	popResponse, err := readRESPValue(reader)
 	if err != nil {
-		result.err = fmt.Errorf("read redis queue pop response: %w", connectionContextError(operationCtx, err))
-		return result
+		return nil, fmt.Errorf("read redis queue pop response (pop may have started): %w", connectionContextError(operationCtx, err))
 	}
 	if popResponse.err != "" {
-		result.err = fmt.Errorf("redis queue pop failed: %s", popResponse.err)
-		return result
+		return nil, fmt.Errorf("redis queue pop failed: %s", popResponse.err)
 	}
-	result.messages = popResponse.strings()
-	return result
-}
-
-func (c *RedisQueueClient) canFallbackToHTTP() bool {
-	return c != nil && c.httpClient != nil && strings.TrimSpace(c.httpClient.baseURL) != ""
-}
-
-func (c *RedisQueueClient) popUsageOverHTTP(ctx context.Context) ([]string, error) {
-	if c == nil || c.httpClient == nil {
-		return nil, fmt.Errorf("redis queue http client is nil")
-	}
-	result, err := c.httpClient.FetchUsageQueue(ctx, c.batchSize)
-	if err != nil {
-		return nil, fmt.Errorf("fetch usage queue over http: %w", err)
-	}
-	messages := make([]string, 0, len(result.Payload))
-	for _, item := range result.Payload {
-		trimmed := strings.TrimSpace(string(item))
-		if trimmed == "" || trimmed == "null" {
-			continue
-		}
-		messages = append(messages, trimmed)
-	}
-	return messages, nil
+	return popResponse.strings(), nil
 }
 
 func (c *RedisQueueClient) openAuthenticatedConnection(ctx context.Context) (net.Conn, *bufio.Reader, func(), error) {

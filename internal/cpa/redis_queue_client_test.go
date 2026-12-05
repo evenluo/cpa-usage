@@ -15,18 +15,12 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
-
-	"log/slog"
 )
 
 func TestRedisQueueClientPopsBatch(t *testing.T) {
-	logs := captureRedisQueueClientInfoLogs(t)
 	server := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
 		reader := bufio.NewReader(conn)
 		if got := readRESPCommand(t, reader); strings.Join(got, " ") != cpaManagementRedisAuthCommand+" secret" {
@@ -48,54 +42,9 @@ func TestRedisQueueClientPopsBatch(t *testing.T) {
 	if len(messages) != 2 || messages[0] != `{"a":1}` || messages[1] != `{"b":2}` {
 		t.Fatalf("unexpected messages: %#v", messages)
 	}
-	if !strings.Contains(logs.String(), `msg="usage queue sync used redis protocol"`) {
-		t.Fatalf("expected redis protocol log, got %q", logs.String())
-	}
 }
 
-func TestRedisQueueClientFallsBackToHTTPUsageQueueWhenRedisFails(t *testing.T) {
-	logs := captureRedisQueueClientInfoLogs(t)
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementUsageQueueEndpoint {
-			t.Fatalf("unexpected path %q", r.URL.Path)
-		}
-		if got := r.URL.Query().Get("count"); got != "2" {
-			t.Fatalf("expected count=2, got %q", got)
-		}
-		if got := r.Header.Get("Authorization"); got != "Bearer secret" {
-			t.Fatalf("expected management Authorization header, got %q", got)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"a":1},{"b":2}]`))
-	}))
-	defer server.Close()
-
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       server.URL,
-		RedisAddr:     "127.0.0.1:1",
-		ManagementKey: "secret",
-		Timeout:       10 * time.Millisecond,
-		QueueKey:      ManagementUsageQueueKey,
-		BatchSize:     2,
-	})
-	client.httpClient.httpClient = server.Client()
-	messages, err := client.PopUsage(ctxWithTimeout(t))
-	if err != nil {
-		t.Fatalf("PopUsage returned error: %v", err)
-	}
-	if len(messages) != 2 || messages[0] != `{"a":1}` || messages[1] != `{"b":2}` {
-		t.Fatalf("unexpected messages: %#v", messages)
-	}
-	content := logs.String()
-	if !strings.Contains(content, `msg="usage queue sync used http protocol"`) {
-		t.Fatalf("expected http fallback log, got %q", content)
-	}
-	if !strings.Contains(content, "redis_error=") {
-		t.Fatalf("expected redis error field in fallback log, got %q", content)
-	}
-}
-
-func TestRedisQueueClientDoesNotFallbackAfterLPOPResponseLoss(t *testing.T) {
+func TestRedisQueueClientReportsLPOPResponseLoss(t *testing.T) {
 	redisServer := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
 		reader := bufio.NewReader(conn)
 		readRESPCommand(t, reader)
@@ -106,15 +55,7 @@ func TestRedisQueueClientDoesNotFallbackAfterLPOPResponseLoss(t *testing.T) {
 		// Close without a response after the destructive command was received.
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       time.Second,
@@ -122,11 +63,8 @@ func TestRedisQueueClientDoesNotFallbackAfterLPOPResponseLoss(t *testing.T) {
 		BatchSize:     1,
 	})
 	_, err := client.PopUsage(ctxWithTimeout(t))
-	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response") {
+	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response (pop may have started)") {
 		t.Fatalf("expected response-loss error, got %v", err)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after LPOP, got %d calls", calls)
 	}
 }
 
@@ -152,15 +90,7 @@ func TestRedisQueueClientTreatsPartialLPOPWriteAsAmbiguous(t *testing.T) {
 	}
 	partialConn := &failAfterWriteConn{Conn: clientConn, remaining: authCommand.Len() + 2}
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     "redis.example.test:6379",
 		ManagementKey: "secret",
 		Timeout:       time.Second,
@@ -172,15 +102,12 @@ func TestRedisQueueClientTreatsPartialLPOPWriteAsAmbiguous(t *testing.T) {
 	}
 
 	_, err := client.PopUsage(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "write redis queue pop command") {
+	if err == nil || !strings.Contains(err.Error(), "write redis queue pop command (pop may have started)") {
 		t.Fatalf("expected partial-write error, got %v", err)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after partial LPOP write, got %d calls", calls)
 	}
 }
 
-func TestRedisQueueClientDoesNotFallbackAfterLPOPErrorResponse(t *testing.T) {
+func TestRedisQueueClientReportsLPOPErrorResponse(t *testing.T) {
 	redisServer := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
 		reader := bufio.NewReader(conn)
 		readRESPCommand(t, reader)
@@ -189,15 +116,7 @@ func TestRedisQueueClientDoesNotFallbackAfterLPOPErrorResponse(t *testing.T) {
 		fmt.Fprint(conn, "-ERR queue unavailable\r\n")
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       time.Second,
@@ -207,9 +126,6 @@ func TestRedisQueueClientDoesNotFallbackAfterLPOPErrorResponse(t *testing.T) {
 	_, err := client.PopUsage(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "redis queue pop failed") {
 		t.Fatalf("expected Redis error response, got %v", err)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after Redis handled LPOP, got %d calls", calls)
 	}
 }
 
@@ -224,15 +140,7 @@ func TestRedisQueueClientCancellationInterruptsLPOPResponseRead(t *testing.T) {
 		_, _ = io.Copy(io.Discard, conn)
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       2 * time.Second,
@@ -254,24 +162,10 @@ func TestRedisQueueClientCancellationInterruptsLPOPResponseRead(t *testing.T) {
 	if elapsed := time.Since(startedAt); elapsed >= 500*time.Millisecond {
 		t.Fatalf("expected cancellation to interrupt RESP read promptly, took %s", elapsed)
 	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after cancellation, got %d calls", calls)
-	}
-	if client.syncMode != "" {
-		t.Fatalf("expected cancellation not to cache a sync mode, got %q", client.syncMode)
-	}
 }
 
 func TestRedisQueueClientCancellationInterruptsDial(t *testing.T) {
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     "redis.example.test:6379",
 		ManagementKey: "secret",
 		Timeout:       2 * time.Second,
@@ -294,12 +188,6 @@ func TestRedisQueueClientCancellationInterruptsDial(t *testing.T) {
 	_, err := client.PopUsage(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected dial cancellation, got %v", err)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected cancellation not to select HTTP fallback, got %d calls", calls)
-	}
-	if client.syncMode != "" {
-		t.Fatalf("expected cancellation not to cache a sync mode, got %q", client.syncMode)
 	}
 }
 
@@ -325,15 +213,7 @@ func TestRedisQueueClientCancellationInterruptsTLSHandshake(t *testing.T) {
 		<-serverDone
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     listener.Addr().String(),
 		ManagementKey: "secret",
 		Timeout:       2 * time.Second,
@@ -357,9 +237,6 @@ func TestRedisQueueClientCancellationInterruptsTLSHandshake(t *testing.T) {
 	if elapsed := time.Since(startedAt); elapsed >= 500*time.Millisecond {
 		t.Fatalf("expected cancellation to interrupt TLS handshake promptly, took %s", elapsed)
 	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected cancellation not to select HTTP fallback, got %d calls", calls)
-	}
 }
 
 func TestRedisQueueClientCancellationInterruptsAuthResponseRead(t *testing.T) {
@@ -370,15 +247,7 @@ func TestRedisQueueClientCancellationInterruptsAuthResponseRead(t *testing.T) {
 		_, _ = io.Copy(io.Discard, conn)
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       2 * time.Second,
@@ -400,9 +269,6 @@ func TestRedisQueueClientCancellationInterruptsAuthResponseRead(t *testing.T) {
 	if elapsed := time.Since(startedAt); elapsed >= 500*time.Millisecond {
 		t.Fatalf("expected cancellation to interrupt auth response read promptly, took %s", elapsed)
 	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected cancellation not to select HTTP fallback, got %d calls", calls)
-	}
 }
 
 func TestRedisQueueClientCancellationInterruptsLPOPCommandWrite(t *testing.T) {
@@ -423,15 +289,7 @@ func TestRedisQueueClientCancellationInterruptsLPOPCommandWrite(t *testing.T) {
 		<-serverDone
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     "redis.example.test:6379",
 		ManagementKey: "secret",
 		Timeout:       2 * time.Second,
@@ -458,9 +316,6 @@ func TestRedisQueueClientCancellationInterruptsLPOPCommandWrite(t *testing.T) {
 	if elapsed := time.Since(startedAt); elapsed >= 500*time.Millisecond {
 		t.Fatalf("expected cancellation to interrupt command write promptly, took %s", elapsed)
 	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after LPOP write started, got %d calls", calls)
-	}
 }
 
 func TestRedisQueueClientTimeoutInterruptsLPOPResponseRead(t *testing.T) {
@@ -472,15 +327,7 @@ func TestRedisQueueClientTimeoutInterruptsLPOPResponseRead(t *testing.T) {
 		_, _ = io.Copy(io.Discard, conn)
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       50 * time.Millisecond,
@@ -494,12 +341,6 @@ func TestRedisQueueClientTimeoutInterruptsLPOPResponseRead(t *testing.T) {
 	}
 	if elapsed := time.Since(startedAt); elapsed >= 500*time.Millisecond {
 		t.Fatalf("expected configured timeout to interrupt RESP read, took %s", elapsed)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after timeout, got %d calls", calls)
-	}
-	if client.syncMode != "" {
-		t.Fatalf("expected timeout not to cache a sync mode, got %q", client.syncMode)
 	}
 }
 
@@ -518,110 +359,6 @@ func TestRedisQueueClientRejectsNonPositiveTimeout(t *testing.T) {
 				t.Fatalf("expected timeout validation error, got %v", err)
 			}
 		})
-	}
-}
-
-func TestRedisQueueClientCachesHTTPFallbackModeAfterFirstSuccessfulFallback(t *testing.T) {
-	logs := captureRedisQueueClientInfoLogs(t)
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
-		RedisAddr:     "127.0.0.1:1",
-		ManagementKey: "secret",
-		Timeout:       10 * time.Millisecond,
-		QueueKey:      ManagementUsageQueueKey,
-		BatchSize:     1,
-	})
-	client.httpClient.httpClient = httpServer.Client()
-
-	for range 2 {
-		messages, err := client.PopUsage(ctxWithTimeout(t))
-		if err != nil {
-			t.Fatalf("PopUsage returned error: %v", err)
-		}
-		if len(messages) != 1 || messages[0] != `{"h":1}` {
-			t.Fatalf("unexpected messages: %#v", messages)
-		}
-	}
-
-	if httpCalls.Load() != 2 {
-		t.Fatalf("expected cached http mode to make two http calls, got %d", httpCalls.Load())
-	}
-	if count := strings.Count(logs.String(), `msg="usage queue sync used http protocol"`); count != 1 {
-		t.Fatalf("expected fallback mode to be logged once, got %d logs: %q", count, logs.String())
-	}
-}
-
-func TestRedisQueueClientCachesRedisModeAfterFirstSuccessfulPop(t *testing.T) {
-	logs := captureRedisQueueClientInfoLogs(t)
-	var redisCalls atomic.Int32
-	redisServer := newRedisQueueMultiTestServer(t, 2, func(t *testing.T, conn net.Conn) {
-		redisCalls.Add(1)
-		reader := bufio.NewReader(conn)
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "+OK\r\n")
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "*1\r\n$7\r\n{\"r\":1}\r\n")
-	})
-
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{BaseURL: redisServer.URL, ManagementKey: "secret", Timeout: time.Second, QueueKey: ManagementUsageQueueKey, BatchSize: 1})
-	for range 2 {
-		messages, err := client.PopUsage(ctxWithTimeout(t))
-		if err != nil {
-			t.Fatalf("PopUsage returned error: %v", err)
-		}
-		if len(messages) != 1 || messages[0] != `{"r":1}` {
-			t.Fatalf("unexpected messages: %#v", messages)
-		}
-	}
-
-	if redisCalls.Load() != 2 {
-		t.Fatalf("expected cached redis mode to make two redis calls, got %d", redisCalls.Load())
-	}
-	if count := strings.Count(logs.String(), `msg="usage queue sync used redis protocol"`); count != 1 {
-		t.Fatalf("expected redis mode to be logged once, got %d logs: %q", count, logs.String())
-	}
-}
-
-func TestRedisQueueClientPrefersRedisBeforeHTTPFallback(t *testing.T) {
-	redisServer := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
-		reader := bufio.NewReader(conn)
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "+OK\r\n")
-		readRESPCommand(t, reader)
-		fmt.Fprint(conn, "*1\r\n$7\r\n{\"r\":1}\r\n")
-	})
-	httpCalled := false
-	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalled = true
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
-		RedisAddr:     redisServer.URL,
-		ManagementKey: "secret",
-		Timeout:       time.Second,
-		QueueKey:      ManagementUsageQueueKey,
-		BatchSize:     2,
-	})
-	client.httpClient.httpClient = httpServer.Client()
-	messages, err := client.PopUsage(ctxWithTimeout(t))
-	if err != nil {
-		t.Fatalf("PopUsage returned error: %v", err)
-	}
-	if httpCalled {
-		t.Fatal("expected redis success to skip http fallback")
-	}
-	if len(messages) != 1 || messages[0] != `{"r":1}` {
-		t.Fatalf("unexpected messages: %#v", messages)
 	}
 }
 
@@ -761,15 +498,7 @@ func TestRedisQueueClientReportsMalformedRESP(t *testing.T) {
 		fmt.Fprint(conn, "!not-resp\r\n")
 	})
 
-	var httpCalls atomic.Int32
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpCalls.Add(1)
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
 	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
 		RedisAddr:     redisServer.Addr,
 		ManagementKey: "secret",
 		Timeout:       time.Second,
@@ -777,11 +506,8 @@ func TestRedisQueueClientReportsMalformedRESP(t *testing.T) {
 		BatchSize:     1000,
 	})
 	_, err := client.PopUsage(ctxWithTimeout(t))
-	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response") {
+	if err == nil || !strings.Contains(err.Error(), "read redis queue pop response (pop may have started)") {
 		t.Fatalf("expected malformed response error, got %v", err)
-	}
-	if calls := httpCalls.Load(); calls != 0 {
-		t.Fatalf("expected no HTTP fallback after malformed LPOP response, got %d calls", calls)
 	}
 }
 
@@ -824,11 +550,6 @@ func newRedisQueueTLSTestServer(t *testing.T, handler func(*testing.T, net.Conn)
 func startRedisQueueTestServer(t *testing.T, useTLS bool, handler func(*testing.T, net.Conn)) redisQueueTestServer {
 	t.Helper()
 	return startRedisQueueMultiTestServer(t, 1, useTLS, handler)
-}
-
-func newRedisQueueMultiTestServer(t *testing.T, connections int, handler func(*testing.T, net.Conn)) redisQueueTestServer {
-	t.Helper()
-	return startRedisQueueMultiTestServer(t, connections, false, handler)
 }
 
 func startRedisQueueMultiTestServer(t *testing.T, connections int, useTLS bool, handler func(*testing.T, net.Conn)) redisQueueTestServer {
@@ -920,48 +641,9 @@ func readRESPCommand(t *testing.T, reader *bufio.Reader) []string {
 	return parts
 }
 
-func captureRedisQueueClientInfoLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	t.Cleanup(func() {
-		slog.SetDefault(previous)
-	})
-	return &logs
-}
-
 func ctxWithTimeout(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	t.Cleanup(cancel)
 	return ctx
-}
-
-func TestRedisQueueClientHTTPFallbackRejectsAnotherInstance(t *testing.T) {
-	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(ServerIDHeader, "other-instance")
-		_, _ = w.Write([]byte(`[{"h":1}]`))
-	}))
-	defer httpServer.Close()
-
-	guard, err := NewInstanceGuard(context.Background(), &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
-		BaseURL:       httpServer.URL,
-		RedisAddr:     "127.0.0.1:1",
-		ManagementKey: "secret",
-		Timeout:       10 * time.Millisecond,
-		QueueKey:      ManagementUsageQueueKey,
-		BatchSize:     1,
-		InstanceGuard: guard,
-	})
-	client.httpClient.httpClient = httpServer.Client()
-
-	messages, err := client.PopUsage(ctxWithTimeout(t))
-	if !errors.Is(err, ErrInstanceMismatch) || len(messages) != 0 {
-		t.Fatalf("fallback queue response from another instance must be rejected, messages=%#v err=%v", messages, err)
-	}
 }

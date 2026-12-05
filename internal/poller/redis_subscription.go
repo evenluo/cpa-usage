@@ -16,15 +16,11 @@ const (
 	// redisSubscriptionFlushInterval bounds how long a pushed usage record waits
 	// in memory before it is persisted as an inbox row.
 	redisSubscriptionFlushInterval = 250 * time.Millisecond
-	// redisSubscriptionUnsupportedBackoff re-checks a CPA that rejected SUBSCRIBE
-	// slowly, so an in-place CPA upgrade is picked up without a restart.
-	redisSubscriptionUnsupportedBackoff = 10 * time.Minute
 
 	SubscriptionStateConnecting   = "connecting"
 	SubscriptionStateSubscribed   = "subscribed"
 	SubscriptionStateDisconnected = "disconnected"
 	SubscriptionStateRefused      = "refused"
-	SubscriptionStateUnsupported  = "unsupported"
 	SubscriptionStateStopped      = "stopped"
 )
 
@@ -148,18 +144,6 @@ func (s *RedisSubscriptions) runChannel(ctx context.Context, channel string, ses
 		})
 		if ctx.Err() != nil {
 			return
-		}
-		if errors.Is(err, cpa.ErrRedisSubscriptionUnsupported) {
-			s.setState(channel, SubscriptionStateUnsupported)
-			consequence := "usage ingest relies on LPOP only"
-			if channel == cpa.ManagementErrorsChannel {
-				consequence = "credential error events are not received"
-			}
-			slog.Warn("cpa does not support redis subscription; "+consequence, "channel", channel, "error", err, "recheck_in", redisSubscriptionUnsupportedBackoff.String())
-			if !s.sleep(ctx, redisSubscriptionUnsupportedBackoff) {
-				return
-			}
-			continue
 		}
 		s.setState(channel, SubscriptionStateDisconnected)
 		if errors.Is(err, cpa.ErrRedisQueueAuth) {

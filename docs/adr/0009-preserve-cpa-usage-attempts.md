@@ -10,7 +10,7 @@ CPA emits one usage record for one upstream provider attempt. A single client re
 - Reprocessing the same inbox row remains idempotent through the existing unique event-key constraint. No request aggregate, retry graph, replay service, or additional deduplication layer is introduced.
 - Existing historical event keys and rows are not rewritten. Attempts that were already collapsed cannot be reconstructed from local data.
 
-This decision supersedes only the request-ID identity and canonical-event-key portions of [ADR 0008](0008-redis-inbox-replay-and-loss-window.md). ADR 0008 continues to own the destructive-pop loss window, persisted `PoppedAt` fallback timestamp, and pre-effect-only HTTP fallback.
+This decision supersedes only the request-ID identity and canonical-event-key portions of [ADR 0008](0008-redis-inbox-replay-and-loss-window.md). ADR 0008 continues to own the destructive-pop loss window, and persisted `PoppedAt` fallback timestamp.
 
 ## Consequences
 
