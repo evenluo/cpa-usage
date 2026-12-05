@@ -1,5 +1,7 @@
 package dto
 
+import "time"
+
 // UpdatePricingInput 是更新定价的服务层输入。
 type UpdatePricingInput struct {
 	Model                string
@@ -20,4 +22,33 @@ type ServiceTierPrices struct {
 	CompletionPricePer1M *float64
 	CachePricePer1M      *float64
 	CacheWritePricePer1M *float64
+}
+
+// Price sync preview statuses.
+const (
+	PriceSyncStatusNew       = "new"
+	PriceSyncStatusChanged   = "changed"
+	PriceSyncStatusUnchanged = "unchanged"
+	PriceSyncStatusNotFound  = "not_found"
+)
+
+// PriceSyncPreview diffs a public price catalog against stored Cost Rates.
+// It is read-only: the operator applies chosen rows through UpdatePricing.
+type PriceSyncPreview struct {
+	Source        string
+	FetchedAt     time.Time
+	CatalogModels int
+	Models        []PriceSyncModel
+}
+
+// PriceSyncModel is one model's catalog diff. Proposed starts from the stored
+// rates and replaces only the rates the catalog states.
+type PriceSyncModel struct {
+	Model         string
+	Status        string
+	CatalogKey    string
+	Current       *UpdatePricingInput
+	Proposed      *UpdatePricingInput
+	ChangedFields []string
+	Notes         []string
 }

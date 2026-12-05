@@ -35,6 +35,12 @@ A Cost Rate may carry optional priority and flex rates for prompt, completion, c
 
 Hourly rollups carry the normalized pricing tier as a key dimension, so raw Go, raw SQL, incremental rollups and rebuilt rollups price each tier identically. The migration that introduced the dimension defaults existing rollup rows to standard and schedules a rebuild only for hours holding priority or flex attempts.
 
+### Price catalog sync
+
+Reference Data can preview Cost Rates from two public catalogs: LiteLLM's `model_prices_and_context_window.json` (per-token rates, including `*_priority`, `*_flex`, `cache_creation_input_token_cost` and `cache_creation_input_token_cost_above_1hr`) and `https://models.dev/api.json` (per-1M standard, cache-read and cache-write rates; no tiers or 1h rate). `GET /api/v1/pricing/sync/preview?source=litellm|models.dev` is read-only. It covers used models plus models with a stored rate and matches catalog entries by exact model id, then case-insensitively; it never strips suffixes or guesses families. LiteLLM entries with a provider prefix (`azure/…`, `openrouter/…`) are ignored. models.dev prefers the model maker's own provider listing and otherwise uses a model only when exactly one provider lists it.
+
+Each preview row starts from the stored rates and replaces only rates the catalog states, so a manual rate the catalog omits is kept. A new Cost Rate whose catalog entry has no cache-read rate takes the prompt rate for cache reads and says so in the row notes. Statuses are `new`, `changed`, `unchanged` and `not_found`. The UI preselects new rows only; changed rows start unchecked, so overwriting a stored rate is an explicit opt-in. Applying saves each checked row through `PUT /api/v1/pricing`, and nothing syncs automatically.
+
 ## Upstream observations
 
 CPA v8 adds optional facts that never gate admission. The decoder allowlists exactly these and stores each as nullable, so absence never reads as zero or as "same as requested":

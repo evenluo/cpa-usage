@@ -1,0 +1,72 @@
+import type { PriceSyncModel, PricingEntry, ServiceTierPrices } from "@/types/api"
+
+export const PRICE_SYNC_SOURCES = [
+  { value: "litellm", label: "LiteLLM", description: "Includes priority/flex and 1h cache-write rates" },
+  { value: "models.dev", label: "models.dev", description: "Standard and cache rates only" },
+] as const
+
+const FIELD_LABELS: Record<string, string> = {
+  prompt_price_per_1m: "Prompt",
+  completion_price_per_1m: "Completion",
+  cache_price_per_1m: "Cache",
+  cache_write_price_per_1m: "Cache write",
+  cache_write_1h_price_per_1m: "Cache write 1h",
+}
+
+export function priceSyncFieldLabel(field: string): string {
+  const [tier, rate] = field.includes(".") ? field.split(".", 2) : ["", field]
+  const label = FIELD_LABELS[rate] ?? rate
+  if (tier === "priority") return `Priority ${label.toLowerCase()}`
+  if (tier === "flex") return `Flex ${label.toLowerCase()}`
+  return label
+}
+
+function readPriceField(entry: PricingEntry | null, field: string): number | null {
+  if (!entry) return null
+  if (field.startsWith("priority.") || field.startsWith("flex.")) {
+    const [tier, rate] = field.split(".", 2) as ["priority" | "flex", keyof ServiceTierPrices]
+    return entry[tier]?.[rate] ?? null
+  }
+  const value = entry[field as keyof PricingEntry]
+  return typeof value === "number" ? value : null
+}
+
+export interface PriceSyncChange {
+  field: string
+  label: string
+  from: number | null
+  to: number | null
+}
+
+export function describePriceSyncChanges(row: PriceSyncModel): PriceSyncChange[] {
+  return row.changed_fields.map((field) => ({
+    field,
+    label: priceSyncFieldLabel(field),
+    from: readPriceField(row.current, field),
+    to: readPriceField(row.proposed, field),
+  }))
+}
+
+export function isPriceSyncApplicable(row: PriceSyncModel): boolean {
+  return row.proposed !== null && (row.status === "new" || row.status === "changed")
+}
+
+/**
+ * New rates are preselected; changes to stored (possibly manual) rates start
+ * unselected so the operator opts in to each overwrite.
+ */
+export function defaultPriceSyncSelection(rows: PriceSyncModel[]): Set<string> {
+  return new Set(rows.filter((row) => row.status === "new" && row.proposed !== null).map((row) => row.model))
+}
+
+export function selectedPriceSyncEntries(rows: PriceSyncModel[], selected: Set<string>): PricingEntry[] {
+  return rows
+    .filter((row) => selected.has(row.model) && isPriceSyncApplicable(row))
+    .map((row) => row.proposed as PricingEntry)
+}
+
+export function countPriceSyncStatuses(rows: PriceSyncModel[]): Record<PriceSyncModel["status"], number> {
+  const counts = { new: 0, changed: 0, unchanged: 0, not_found: 0 }
+  for (const row of rows) counts[row.status] += 1
+  return counts
+}

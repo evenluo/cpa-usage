@@ -17,6 +17,7 @@ import (
 	"cpa-usage/internal/cpa"
 	"cpa-usage/internal/logging"
 	"cpa-usage/internal/poller"
+	"cpa-usage/internal/pricecatalog"
 	"cpa-usage/internal/quota"
 	"cpa-usage/internal/repository"
 	"cpa-usage/internal/service"
@@ -201,7 +202,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		authConfig,
 		authHandler,
 		cfg.AppBasePath,
-		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient)},
+		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient), PriceSync: service.NewPriceSyncService(pricingService, pricecatalog.NewFetcher())},
 	)
 	appInstance.Server = &http.Server{
 		Addr:    ":" + cfg.AppPort,

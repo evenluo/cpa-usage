@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"cpa-usage/internal/entities"
+	"cpa-usage/internal/pricecatalog"
 	"cpa-usage/internal/service"
 	servicedto "cpa-usage/internal/service/dto"
 )
@@ -289,5 +290,52 @@ func TestPricingRoutesRoundTripServiceTierRates(t *testing.T) {
 	if resp.Code != http.StatusOK || !contains(resp.Body.String(), `"priority":{"prompt_price_per_1m":2.5,"completion_price_per_1m":null,"cache_price_per_1m":null,"cache_write_price_per_1m":null}`) ||
 		!contains(resp.Body.String(), `"flex":{"prompt_price_per_1m":0.625`) {
 		t.Fatalf("list tier rates: %d %s", resp.Code, resp.Body.String())
+	}
+}
+
+type priceSyncStub struct {
+	preview *servicedto.PriceSyncPreview
+	err     error
+	source  pricecatalog.Source
+}
+
+func (s *priceSyncStub) PreviewPriceSync(_ context.Context, source pricecatalog.Source) (*servicedto.PriceSyncPreview, error) {
+	s.source = source
+	return s.preview, s.err
+}
+
+func TestPriceSyncPreviewRoute(t *testing.T) {
+	prompt := 2.5
+	stub := &priceSyncStub{preview: &servicedto.PriceSyncPreview{
+		Source: "litellm", CatalogModels: 3,
+		Models: []servicedto.PriceSyncModel{
+			{Model: "gpt-5", Status: servicedto.PriceSyncStatusChanged, CatalogKey: "gpt-5",
+				Current:       &servicedto.UpdatePricingInput{Model: "gpt-5", PromptPricePer1M: 1.25},
+				Proposed:      &servicedto.UpdatePricingInput{Model: "gpt-5", PromptPricePer1M: 1.25, Priority: servicedto.ServiceTierPrices{PromptPricePer1M: &prompt}},
+				ChangedFields: []string{"priority.prompt_price_per_1m"}},
+			{Model: "unknown", Status: servicedto.PriceSyncStatusNotFound},
+		},
+	}}
+	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{PriceSync: stub})
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sync/preview?source=litellm", nil))
+	body := resp.Body.String()
+	if resp.Code != http.StatusOK || stub.source != pricecatalog.SourceLiteLLM ||
+		!contains(body, `"changed_fields":["priority.prompt_price_per_1m"]`) || !contains(body, `"priority":{"prompt_price_per_1m":2.5`) ||
+		!contains(body, `{"model":"unknown","status":"not_found","catalog_key":"","current":null,"proposed":null,"changed_fields":[],"notes":[]}`) {
+		t.Fatalf("preview: %d %s", resp.Code, body)
+	}
+
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sync/preview?source=openrouter", nil))
+	if resp.Code != http.StatusBadRequest {
+		t.Fatalf("unknown source: %d %s", resp.Code, resp.Body.String())
+	}
+
+	stub.err = errors.New("dial tcp: timeout")
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sync/preview?source=models.dev", nil))
+	if resp.Code != http.StatusBadGateway || contains(resp.Body.String(), "dial tcp") {
+		t.Fatalf("fetch failure: %d %s", resp.Code, resp.Body.String())
 	}
 }
