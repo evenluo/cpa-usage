@@ -57,6 +57,9 @@ type RedisQueueOptions struct {
 	BatchSize     int
 	TLS           bool
 	TLSSkipVerify bool
+	// InstanceGuard admits HTTP fallback queue responses by their server ID
+	// before any popped record is used; nil disables the check.
+	InstanceGuard *InstanceGuard
 }
 
 func NewRedisQueueClientWithOptions(opts RedisQueueOptions) *RedisQueueClient {
@@ -86,7 +89,7 @@ func NewRedisQueueClientWithOptions(opts RedisQueueOptions) *RedisQueueClient {
 		timeout:       opts.Timeout,
 		queueKey:      strings.TrimSpace(opts.QueueKey),
 		batchSize:     opts.BatchSize,
-		httpClient:    NewClient(opts.BaseURL, opts.ManagementKey, opts.Timeout, opts.TLSSkipVerify),
+		httpClient:    NewClient(opts.BaseURL, opts.ManagementKey, opts.Timeout, opts.TLSSkipVerify).WithInstanceGuard(opts.InstanceGuard),
 		dial:          dial,
 	}
 }

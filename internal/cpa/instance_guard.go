@@ -188,6 +188,10 @@ func (g *InstanceGuard) VerifyBeforeIngest(ctx context.Context) error {
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.state == InstanceStateMismatch {
+		// A concurrent response latched a mismatch while the probe was in flight.
+		return g.mismatchErrorLocked()
+	}
 	if err != nil {
 		g.lastProbeError = err.Error()
 		return nil

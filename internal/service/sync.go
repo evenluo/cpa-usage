@@ -68,6 +68,7 @@ func NewInstanceGuardedSyncService(db *gorm.DB, cfg config.Config, guard *cpa.In
 			BatchSize:     cfg.RedisQueueBatchSize,
 			TLS:           cfg.RedisQueueTLS,
 			TLSSkipVerify: cfg.TLSSkipVerify,
+			InstanceGuard: guard,
 		}),
 		RedisQueueKey: cfg.RedisQueueKey,
 	})

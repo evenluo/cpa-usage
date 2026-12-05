@@ -200,3 +200,29 @@ func TestInstanceGuardConfirmBindingRequiresLatchedMismatch(t *testing.T) {
 		t.Fatalf("confirm without a mismatch must conflict, got %v", err)
 	}
 }
+
+type blockingServerIDProber struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingServerIDProber) FetchServerID(context.Context) (string, bool, error) {
+	close(p.started)
+	<-p.release
+	return "", false, errors.New("probe timed out")
+}
+
+func TestInstanceGuardVerifyBeforeIngestHonoursMismatchLatchedDuringProbe(t *testing.T) {
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "instance-a"}, found: true}
+	prober := &blockingServerIDProber{started: make(chan struct{}), release: make(chan struct{})}
+	guard, _ := newTestGuard(t, store, prober)
+
+	result := make(chan error, 1)
+	go func() { result <- guard.VerifyBeforeIngest(context.Background()) }()
+	<-prober.started
+	_ = guard.AdmitResponse(context.Background(), "instance-b")
+	close(prober.release)
+	if err := <-result; !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("a mismatch latched during the probe must block the pull, got %v", err)
+	}
+}

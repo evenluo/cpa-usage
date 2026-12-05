@@ -937,3 +937,31 @@ func ctxWithTimeout(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+func TestRedisQueueClientHTTPFallbackRejectsAnotherInstance(t *testing.T) {
+	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(ServerIDHeader, "other-instance")
+		_, _ = w.Write([]byte(`[{"h":1}]`))
+	}))
+	defer httpServer.Close()
+
+	guard, err := NewInstanceGuard(context.Background(), &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewRedisQueueClientWithOptions(RedisQueueOptions{
+		BaseURL:       httpServer.URL,
+		RedisAddr:     "127.0.0.1:1",
+		ManagementKey: "secret",
+		Timeout:       10 * time.Millisecond,
+		QueueKey:      ManagementUsageQueueKey,
+		BatchSize:     1,
+		InstanceGuard: guard,
+	})
+	client.httpClient.httpClient = httpServer.Client()
+
+	messages, err := client.PopUsage(ctxWithTimeout(t))
+	if !errors.Is(err, ErrInstanceMismatch) || len(messages) != 0 {
+		t.Fatalf("fallback queue response from another instance must be rejected, messages=%#v err=%v", messages, err)
+	}
+}
