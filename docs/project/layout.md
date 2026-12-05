@@ -67,8 +67,6 @@ Current SoT areas:
 Historical or scoped evidence areas:
 
 - `docs/design/`: product and implementation design documents. A design doc may be current for its scope, but dated verification and exploration notes are evidence rather than global project rules.
-- `docs/prd/`: PRD artifacts and planning history.
-- `docs/design/assets/`: supporting design images and artifacts.
 
 When current behavior conflicts with older evidence, update the current SoT first and preserve historical documents as dated context unless the task explicitly asks to rewrite them.
 

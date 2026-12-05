@@ -35,7 +35,7 @@ openssl rand -base64 48
 
 ## CPA Usage Compose
 
-The example compose fragment in `deploy/example/cpa-usage.cutover.compose.yml` expects:
+The Dokploy compose file `deploy/dokploy/cpa-usage.compose.yml` expects:
 
 ```bash
 export CPA_USAGE_LOGIN_PASSWORD='<redacted>'
@@ -43,6 +43,8 @@ export AUTH_SESSION_SECRET='<redacted>'
 export AUTH_SESSION_COOKIE_NAME=cpa_usage_session
 export AUTH_SESSION_COOKIE_DOMAIN=<your-cpa-host>
 ```
+
+`MANAGEMENT_PASSWORD` is also required: it is the fallback for `AUTH_SESSION_SECRET`.
 
 `AUTH_SESSION_COOKIE_PATH` is fixed to `/` in that compose file because `/usage` must share the cookie with the root-path CPA service.
 

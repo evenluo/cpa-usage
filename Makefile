@@ -3,7 +3,7 @@ ENV_FILE ?= .env
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release dokploy-migrate-cpa-usage-compose
+.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release
 
 help:
 	@printf '%s\n' \
@@ -113,6 +113,3 @@ test-dokploy-release:
 	scripts/test-dokploy-release.sh
 
 verify-dokploy-release: verify-dokploy-compose test-dokploy-release
-
-dokploy-migrate-cpa-usage-compose:
-	scripts/dokploy-migrate-cpa-usage-compose.sh

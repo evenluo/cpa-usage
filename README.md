@@ -90,8 +90,8 @@ For Dokploy, this repository owns only the independent `cpa-usage` Compose app. 
 Deployment docs:
 
 - [Dokploy release chain](docs/deploy/dokploy-release.md)
-- [Self-hosted cutover runbook](docs/deploy/self-hosted-cutover-runbook.md)
 - [Self-hosted shared login](docs/deploy/self-hosted-shared-login.md)
+- [Operations (pricing seed, cache-column recovery)](docs/deploy/operations.md)
 
 For Dokploy, set environment-specific values in Dokploy, not in git:
 
