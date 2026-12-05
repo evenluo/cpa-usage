@@ -249,3 +249,45 @@ func equalOptionalPrice(got, want *float64) bool {
 	}
 	return *got == *want
 }
+
+func TestPricingRoutesRoundTripServiceTierRates(t *testing.T) {
+	storedPriority, storedFlex := 2.5, 0.625
+	stored := entities.ModelPriceSetting{Model: "gpt-5", PromptPricePer1M: 1.25, PriorityPromptPricePer1M: &storedPriority, FlexPromptPricePer1M: &storedFlex}
+	for _, test := range []struct {
+		name         string
+		body         string
+		wantPriority *float64
+		wantFlex     *float64
+		wantPriorOut *float64
+	}{
+		{name: "omitted tiers keep stored rates", body: `{"prompt_price_per_1m":1.25,"completion_price_per_1m":10,"cache_price_per_1m":0.125}`, wantPriority: &storedPriority, wantFlex: &storedFlex},
+		{name: "null clears a tier", body: `{"prompt_price_per_1m":1.25,"completion_price_per_1m":10,"cache_price_per_1m":0.125,"priority":null}`, wantFlex: &storedFlex},
+		{name: "object replaces all tier rates", body: `{"prompt_price_per_1m":1.25,"completion_price_per_1m":10,"cache_price_per_1m":0.125,"priority":{"completion_price_per_1m":20}}`, wantFlex: &storedFlex, wantPriorOut: func() *float64 { v := 20.0; return &v }()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &pricingStub{pricing: []entities.ModelPriceSetting{stored}, updated: &stored}
+			router := NewRouter(nil, nil, nil, provider, AuthConfig{}, nil, "", OptionalProviders{})
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/pricing/gpt-5", strings.NewReader(test.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			if resp.Code != http.StatusOK || provider.lastUpdate == nil {
+				t.Fatalf("unexpected update response: %d %s", resp.Code, resp.Body.String())
+			}
+			got := provider.lastUpdate
+			if !equalOptionalPrice(got.Priority.PromptPricePer1M, test.wantPriority) || !equalOptionalPrice(got.Flex.PromptPricePer1M, test.wantFlex) ||
+				!equalOptionalPrice(got.Priority.CompletionPricePer1M, test.wantPriorOut) {
+				t.Fatalf("tier rates: %+v %+v", got.Priority, got.Flex)
+			}
+		})
+	}
+
+	provider := &pricingStub{pricing: []entities.ModelPriceSetting{stored}}
+	router := NewRouter(nil, nil, nil, provider, AuthConfig{}, nil, "", OptionalProviders{})
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing", nil))
+	if resp.Code != http.StatusOK || !contains(resp.Body.String(), `"priority":{"prompt_price_per_1m":2.5,"completion_price_per_1m":null,"cache_price_per_1m":null,"cache_write_price_per_1m":null}`) ||
+		!contains(resp.Body.String(), `"flex":{"prompt_price_per_1m":0.625`) {
+		t.Fatalf("list tier rates: %d %s", resp.Code, resp.Body.String())
+	}
+}

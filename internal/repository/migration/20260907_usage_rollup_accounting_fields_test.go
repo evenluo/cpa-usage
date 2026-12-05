@@ -125,6 +125,9 @@ func TestAccountingUpgradeInitializesHistoryWithoutResettingCoverage(t *testing.
 			if err := addUsageUpstreamObservationFieldsMigration(db); err != nil {
 				t.Fatal(err)
 			}
+			if err := addServiceTierPricingMigration(db); err != nil {
+				t.Fatal(err)
+			}
 			newBucket := bucket2.Add(time.Hour)
 			if err := db.Create(&entities.UsageRollupHourly{
 				BucketStart: newBucket, Provider: "p", Model: "m3", AuthType: "oauth", AuthIndex: "a", APIKeyIdentity: "",

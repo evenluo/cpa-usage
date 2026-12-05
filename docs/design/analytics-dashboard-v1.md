@@ -267,7 +267,7 @@ UI placement:
 
 - Show **Cache Read Share** in the first-screen Cache KPI using only explicit provider cache-read facts. Report prompt-input token coverage beside the observed rate; label 100% coverage as exact and incomplete nonzero coverage as partial.
 - Show estimated cache savings only when cache-read coverage is exact and the relevant model pricing is complete; otherwise show the observed **Cache Read Share** and its coverage without inventing a savings amount.
-- Estimated cache savings uses local pricing only: `cache_read_tokens * (prompt_price_per_1m - cache_price_per_1m) / 1_000_000`. Show it only when both prices exist and prompt price is greater than or equal to cache price; present it as an estimate, not as a provider billing fact.
+- Estimated cache savings uses local pricing only: `cache_read_tokens * (prompt_price_per_1m - cache_price_per_1m) / 1_000_000`. Both prices are the rates of the attempt's pricing tier (see usage-accounting-contract.md, Service tier pricing). Show it only when both prices exist and prompt price is greater than or equal to cache price; present it as an estimate, not as a provider billing fact.
 - The current first screen includes Cache as a fifth compact KPI beside Cost, Tokens, Attempts, and Success. Missing exact observations render unavailable rather than falling back to generic cached tokens.
 - Add cache read share to model-level breakdowns so users can see which models or providers are not benefiting from prompt caching.
 - Split cache and reasoning token insights; do not keep the current combined cache/reasoning share as the primary user-facing metric.

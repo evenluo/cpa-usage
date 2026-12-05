@@ -21,7 +21,10 @@ import {
   normalizeAPIKeyRows,
   selectKeyAliasRows,
   validateCostRateDraft,
+  hasServiceTierRates,
 } from "./model"
+
+const emptyTierDrafts = { priorityPrompt: "", priorityCompletion: "", priorityCache: "", priorityCacheWrite: "", flexPrompt: "", flexCompletion: "", flexCache: "", flexCacheWrite: "" }
 
 const apiKey: APIKeyAliasTarget = {
   id: "sk-alpha",
@@ -72,6 +75,8 @@ const configuredPricing: PricingEntry = {
   cache_price_per_1m: 0.5,
   cache_write_price_per_1m: 0.625,
   cache_write_1h_price_per_1m: null,
+  priority: null,
+  flex: null,
 }
 
 describe("Reference Data feature model", () => {
@@ -176,25 +181,25 @@ describe("Reference Data feature model", () => {
 
     expect(models).toEqual(["missing-model", "configured-model"])
     expect(countMissingCostRates(models, pricingMap)).toBe(1)
-    expect(getCostRateDraft("configured-model", pricingMap, {})).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "" })
-    expect(getCostRateDraft("missing-model", pricingMap, {})).toEqual({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "" })
-    expect(getCostRateDraft("configured-model", pricingMap, { "configured-model": { prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "" } })).toEqual({ prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "" })
+    expect(getCostRateDraft("configured-model", pricingMap, {})).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "", ...emptyTierDrafts })
+    expect(getCostRateDraft("missing-model", pricingMap, {})).toEqual({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
+    expect(getCostRateDraft("configured-model", pricingMap, { "configured-model": { prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts } })).toEqual({ prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
     expect(nextCostRateDrafts("configured-model", pricingMap, {}, "prompt", "9")).toEqual({
-      "configured-model": { prompt: "9", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "" },
+      "configured-model": { prompt: "9", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "", ...emptyTierDrafts },
     })
   })
 
   it("requires complete non-negative Cost Rate drafts before building save payloads", () => {
-    expect(validateCostRateDraft({ prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "missing" })
-    expect(validateCostRateDraft({ prompt: "1", completion: "-1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "invalid" })
-    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "-2", cacheWrite1h: "" })).toEqual({ valid: false, reason: "invalid" })
-    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "2" })).toEqual({
+    expect(validateCostRateDraft({ prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })).toEqual({ valid: false, reason: "missing" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "-1", cache: "0", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })).toEqual({ valid: false, reason: "invalid" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "-2", cacheWrite1h: "", ...emptyTierDrafts })).toEqual({ valid: false, reason: "invalid" })
+    expect(validateCostRateDraft({ prompt: "1", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "2", ...emptyTierDrafts })).toEqual({
       valid: true,
-      prices: { prompt: 1, completion: 1, cache: 0, cacheWrite: null, cacheWrite1h: 2 },
+      prices: { prompt: 1, completion: 1, cache: 0, cacheWrite: null, cacheWrite1h: 2, priority: null, flex: null },
     })
 
-    const result = validateCostRateDraft({ prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "" })
-    expect(result).toEqual({ valid: true, prices: { prompt: 1, completion: 2.5, cache: 0, cacheWrite: null, cacheWrite1h: null } })
+    const result = validateCostRateDraft({ prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
+    expect(result).toEqual({ valid: true, prices: { prompt: 1, completion: 2.5, cache: 0, cacheWrite: null, cacheWrite1h: null, priority: null, flex: null } })
     if (result.valid) {
       expect(buildCostRateSavePayload("configured-model", result.prices)).toEqual({
         model: "configured-model",
@@ -203,10 +208,12 @@ describe("Reference Data feature model", () => {
         cache_price_per_1m: 0,
         cache_write_price_per_1m: null,
         cache_write_1h_price_per_1m: null,
+        priority: null,
+        flex: null,
       })
     }
-    expect(buildCostRateSaveCommand("configured-model", { prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({ valid: false, reason: "missing" })
-    expect(buildCostRateSaveCommand("configured-model", { prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "" })).toEqual({
+    expect(buildCostRateSaveCommand("configured-model", { prompt: "", completion: "1", cache: "0", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })).toEqual({ valid: false, reason: "missing" })
+    expect(buildCostRateSaveCommand("configured-model", { prompt: "1", completion: "2.5", cache: "0", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })).toEqual({
       valid: true,
       payload: {
         model: "configured-model",
@@ -215,7 +222,42 @@ describe("Reference Data feature model", () => {
         cache_price_per_1m: 0,
         cache_write_price_per_1m: null,
         cache_write_1h_price_per_1m: null,
+        priority: null,
+        flex: null,
       },
     })
+  })
+})
+
+describe("Cost Rate service tiers", () => {
+  const tieredPricing: PricingEntry = {
+    model: "gpt-5",
+    prompt_price_per_1m: 1.25,
+    completion_price_per_1m: 10,
+    cache_price_per_1m: 0.125,
+    cache_write_price_per_1m: null,
+    cache_write_1h_price_per_1m: null,
+    priority: { prompt_price_per_1m: 2.5, completion_price_per_1m: 20, cache_price_per_1m: 0.25, cache_write_price_per_1m: null },
+    flex: null,
+  }
+
+  it("drafts tier rates from stored pricing and reports whether any are set", () => {
+    const draft = getCostRateDraft("gpt-5", buildPricingMap([tieredPricing]), {})
+    expect(draft).toMatchObject({ priorityPrompt: "2.5", priorityCompletion: "20", priorityCache: "0.25", priorityCacheWrite: "", flexPrompt: "" })
+    expect(hasServiceTierRates(draft)).toBe(true)
+    expect(hasServiceTierRates(getCostRateDraft("other", buildPricingMap([tieredPricing]), {}))).toBe(false)
+  })
+
+  it("saves empty tiers as null and rejects negative tier rates", () => {
+    const draft = getCostRateDraft("gpt-5", buildPricingMap([tieredPricing]), {})
+    expect(buildCostRateSaveCommand("gpt-5", draft)).toEqual({
+      valid: true,
+      payload: { ...tieredPricing, flex: null },
+    })
+    expect(buildCostRateSaveCommand("gpt-5", { ...draft, flexCompletion: "5" })).toMatchObject({
+      valid: true,
+      payload: { flex: { prompt_price_per_1m: null, completion_price_per_1m: 5, cache_price_per_1m: null, cache_write_price_per_1m: null } },
+    })
+    expect(validateCostRateDraft({ ...draft, priorityCacheWrite: "-1" })).toEqual({ valid: false, reason: "invalid" })
   })
 })

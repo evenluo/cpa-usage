@@ -30,13 +30,15 @@ type analyticsAggregateSource struct {
 	completeOutputTokensExpr         string
 	completeCacheWriteTokensExpr     string
 	completeCacheWrite1hTokensExpr   string
-	upstreamCostExpr                 string
-	upstreamCostAttemptsExpr         string
-	providerExpr                     string
-	modelExpr                        string
-	latencySumExpr                   string
-	latencyCountExpr                 string
-	lastUsedAtExpr                   string
+	// pricingTierExpr is the row's normalized billed service tier.
+	pricingTierExpr          string
+	upstreamCostExpr         string
+	upstreamCostAttemptsExpr string
+	providerExpr             string
+	modelExpr                string
+	latencySumExpr           string
+	latencyCountExpr         string
+	lastUsedAtExpr           string
 	// firstUsedAtExpr 仅 raw events 有精确事实；rollup 不伪造 first-used。
 	firstUsedAtExpr string
 	// identityAuthTypeExpr/identityExpr 是 Key Alias 维度的身份列；apiKeyIdentityExpr 是 API Key 维度的身份列。
@@ -90,6 +92,7 @@ func analyticsEventsAggregateSource() analyticsAggregateSource {
 		completeOutputTokensExpr:       completeToken("canonical_output_tokens"),
 		completeCacheWriteTokensExpr:   completeToken("canonical_cache_write_tokens"),
 		completeCacheWrite1hTokensExpr: completeToken("cache_write_1h_tokens"),
+		pricingTierExpr:                pricingTierSQLExpression("usage_events"),
 		upstreamCostExpr:               "COALESCE(usage_events.upstream_cost_usd, 0)",
 		upstreamCostAttemptsExpr:       "CASE WHEN usage_events.upstream_cost_usd IS NOT NULL THEN 1 ELSE 0 END",
 		providerExpr:                   "TRIM(usage_events.provider)",
@@ -146,6 +149,7 @@ func analyticsRollupsAggregateSource() analyticsAggregateSource {
 		completeOutputTokensExpr:         "usage_rollups_hourly.canonical_complete_output_tokens",
 		completeCacheWriteTokensExpr:     "usage_rollups_hourly.canonical_complete_cache_write_tokens",
 		completeCacheWrite1hTokensExpr:   "usage_rollups_hourly.canonical_complete_cache_write_1h_tokens",
+		pricingTierExpr:                  "usage_rollups_hourly.pricing_tier",
 		upstreamCostExpr:                 "usage_rollups_hourly.upstream_cost_usd",
 		upstreamCostAttemptsExpr:         "usage_rollups_hourly.upstream_cost_attempts",
 		providerExpr:                     "TRIM(usage_rollups_hourly.provider)",
@@ -193,19 +197,19 @@ func analyticsRollupsAccountingAggregateSource() analyticsAccountingAggregateSou
 
 // analyticsSourceCostSQLExpression 渲染该源的 Cost 表达式。
 func analyticsSourceCostSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCostSQLExpression(source.completePromptTokensExpr, source.completeOutputTokensExpr, source.completeCacheReadTokensExpr, source.completeCacheWriteTokensExpr, source.completeCacheWrite1hTokensExpr)
+	return analyticsCostSQLExpression(source.pricingTierExpr, source.completePromptTokensExpr, source.completeOutputTokensExpr, source.completeCacheReadTokensExpr, source.completeCacheWriteTokensExpr, source.completeCacheWrite1hTokensExpr)
 }
 
 func analyticsSourceCacheSavingsSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsSQLExpressionFor(source.completeCacheReadTokensExpr)
+	return analyticsCacheSavingsSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr)
 }
 
 func analyticsSourceCacheSavingsEligibleSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsEligibleSQLExpressionFor(source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
+	return analyticsCacheSavingsEligibleSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
 }
 
 func analyticsSourceCacheSavingsIneligibleSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsIneligibleSQLExpressionFor(source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
+	return analyticsCacheSavingsIneligibleSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
 }
 
 func analyticsSourceMissingPricingSQLExpression(source analyticsAggregateSource) string {

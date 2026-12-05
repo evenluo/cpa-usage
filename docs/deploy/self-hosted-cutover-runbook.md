@@ -181,7 +181,7 @@ New entries verified on 2026-09-06 (USD per 1M tokens):
 | `gpt-6-astra` | 10.00 | 50.00 | 1.00 |
 | `kimi-k3` | 3.00 | 15.00 | 0.30 |
 
-Sources: [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra), [Kimi API](https://platform.kimi.ai/). These are reference token rates. GPT-6 uses Standard pricing for at most 272K input tokens; the rate schema does not represent long-context multipliers or Fast/Batch/Flex tiers. Cache-write input uses the optional Cache write rate (and Cache write 1h rate for 1h-TTL writes CPA reports); when empty it stays at the prompt rate.
+Sources: [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra), [Kimi API](https://platform.kimi.ai/). These are reference token rates. GPT-6 uses Standard pricing for at most 272K input tokens; the rate schema does not represent long-context multipliers or Batch pricing; Fast (priority) and Flex rates are optional per-model Service tier rates. Cache-write input uses the optional Cache write rate (and Cache write 1h rate for 1h-TTL writes CPA reports); when empty it stays at the prompt rate.
 
 Added and verified on 2026-09-30 (USD per 1M tokens):
 

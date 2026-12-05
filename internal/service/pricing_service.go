@@ -76,7 +76,8 @@ func (s *pricingService) UpdatePricing(ctx context.Context, input servicedto.Upd
 		return nil, ErrModelRequired
 	}
 	if input.PromptPricePer1M < 0 || input.CompletionPricePer1M < 0 || input.CachePricePer1M < 0 ||
-		optionalPriceNegative(input.CacheWritePricePer1M) || optionalPriceNegative(input.CacheWrite1hPricePer1M) {
+		optionalPriceNegative(input.CacheWritePricePer1M) || optionalPriceNegative(input.CacheWrite1hPricePer1M) ||
+		serviceTierPricesNegative(input.Priority) || serviceTierPricesNegative(input.Flex) {
 		return nil, ErrPricesMustBeNonNegative
 	}
 
@@ -100,11 +101,18 @@ func (s *pricingService) UpdatePricing(ctx context.Context, input servicedto.Upd
 		CachePricePer1M:        input.CachePricePer1M,
 		CacheWritePricePer1M:   input.CacheWritePricePer1M,
 		CacheWrite1hPricePer1M: input.CacheWrite1hPricePer1M,
+		Priority:               repodto.ServiceTierPrices(input.Priority),
+		Flex:                   repodto.ServiceTierPrices(input.Flex),
 	})
 }
 
 func optionalPriceNegative(price *float64) bool {
 	return price != nil && *price < 0
+}
+
+func serviceTierPricesNegative(prices servicedto.ServiceTierPrices) bool {
+	return optionalPriceNegative(prices.PromptPricePer1M) || optionalPriceNegative(prices.CompletionPricePer1M) ||
+		optionalPriceNegative(prices.CachePricePer1M) || optionalPriceNegative(prices.CacheWritePricePer1M)
 }
 
 func (s *pricingService) DeletePricing(_ context.Context, model string) error {

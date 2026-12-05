@@ -1,4 +1,4 @@
-import type { APIKeyAliasTarget, KeyIdentity, PricingEntry } from "@/types/api"
+import type { APIKeyAliasTarget, KeyIdentity, PricingEntry, ServiceTierPrices } from "@/types/api"
 
 export interface CostRateDraft {
   prompt: string
@@ -8,6 +8,15 @@ export interface CostRateDraft {
   cacheWrite: string
   /** Optional; empty keeps 1h cache writes at the cache-write rate. */
   cacheWrite1h: string
+  /** Optional service-tier rates; empty keeps the matching standard rate. */
+  priorityPrompt: string
+  priorityCompletion: string
+  priorityCache: string
+  priorityCacheWrite: string
+  flexPrompt: string
+  flexCompletion: string
+  flexCache: string
+  flexCacheWrite: string
 }
 
 export interface CostRatePrices {
@@ -16,6 +25,35 @@ export interface CostRatePrices {
   cache: number
   cacheWrite: number | null
   cacheWrite1h: number | null
+  /** Null when every rate of the tier is empty. */
+  priority: ServiceTierPrices | null
+  flex: ServiceTierPrices | null
+}
+
+export type ServiceTierName = "priority" | "flex"
+
+export const SERVICE_TIERS: Array<{ value: ServiceTierName; label: string; description: string }> = [
+  { value: "priority", label: "Priority", description: "Attempts billed at the priority tier (OpenAI Fast mode, Codex fast)." },
+  { value: "flex", label: "Flex", description: "Attempts billed at the flex tier." },
+]
+
+type ServiceTierDraftField = `${ServiceTierName}${"Prompt" | "Completion" | "Cache" | "CacheWrite"}`
+
+export const SERVICE_TIER_RATE_FIELDS: Array<{ suffix: "Prompt" | "Completion" | "Cache" | "CacheWrite"; label: string; placeholder: string }> = [
+  { suffix: "Prompt", label: "Prompt", placeholder: "= Prompt" },
+  { suffix: "Completion", label: "Completion", placeholder: "= Completion" },
+  { suffix: "Cache", label: "Cache", placeholder: "= Cache" },
+  { suffix: "CacheWrite", label: "Cache write", placeholder: "= Cache write" },
+]
+
+export function serviceTierDraftField(tier: ServiceTierName, suffix: (typeof SERVICE_TIER_RATE_FIELDS)[number]["suffix"]): ServiceTierDraftField {
+  return `${tier}${suffix}`
+}
+
+export function hasServiceTierRates(draft: CostRateDraft): boolean {
+  return SERVICE_TIERS.some(({ value }) =>
+    SERVICE_TIER_RATE_FIELDS.some(({ suffix }) => draft[serviceTierDraftField(value, suffix)].trim() !== ""),
+  )
 }
 
 export type CostRateDrafts = Record<string, CostRateDraft>
@@ -180,7 +218,36 @@ export function getCostRateDraft(
     cache: existing ? String(existing.cache_price_per_1m) : "",
     cacheWrite: existing?.cache_write_price_per_1m != null ? String(existing.cache_write_price_per_1m) : "",
     cacheWrite1h: existing?.cache_write_1h_price_per_1m != null ? String(existing.cache_write_1h_price_per_1m) : "",
+    ...serviceTierDraft("priority", existing?.priority),
+    ...serviceTierDraft("flex", existing?.flex),
   }
+}
+
+function optionalRateText(value: number | null | undefined): string {
+  return value != null ? String(value) : ""
+}
+
+function serviceTierDraft(tier: ServiceTierName, prices: ServiceTierPrices | null | undefined): Record<ServiceTierDraftField, string> {
+  return {
+    [`${tier}Prompt`]: optionalRateText(prices?.prompt_price_per_1m),
+    [`${tier}Completion`]: optionalRateText(prices?.completion_price_per_1m),
+    [`${tier}Cache`]: optionalRateText(prices?.cache_price_per_1m),
+    [`${tier}CacheWrite`]: optionalRateText(prices?.cache_write_price_per_1m),
+  } as Record<ServiceTierDraftField, string>
+}
+
+function parseOptionalRate(value: string): number | null {
+  return value.trim() === "" ? null : Number(value)
+}
+
+function serviceTierPricesFromDraft(draft: CostRateDraft, tier: ServiceTierName): ServiceTierPrices | null {
+  const prices: ServiceTierPrices = {
+    prompt_price_per_1m: parseOptionalRate(draft[`${tier}Prompt`]),
+    completion_price_per_1m: parseOptionalRate(draft[`${tier}Completion`]),
+    cache_price_per_1m: parseOptionalRate(draft[`${tier}Cache`]),
+    cache_write_price_per_1m: parseOptionalRate(draft[`${tier}CacheWrite`]),
+  }
+  return Object.values(prices).every((price) => price === null) ? null : prices
 }
 
 export function nextCostRateDrafts(
@@ -201,13 +268,16 @@ export function validateCostRateDraft(draft: CostRateDraft): CostRateValidation 
     return { valid: false, reason: "missing" }
   }
   const required = [draft.prompt, draft.completion, draft.cache].map(Number)
-  const optional = [draft.cacheWrite, draft.cacheWrite1h].map((value) => (value.trim() === "" ? null : Number(value)))
-  if ([...required, ...optional].some((price) => price !== null && (!Number.isFinite(price) || price < 0))) {
+  const optional = [draft.cacheWrite, draft.cacheWrite1h].map(parseOptionalRate)
+  const priority = serviceTierPricesFromDraft(draft, "priority")
+  const flex = serviceTierPricesFromDraft(draft, "flex")
+  const tierRates = [priority, flex].flatMap((prices) => (prices ? Object.values(prices) : []))
+  if ([...required, ...optional, ...tierRates].some((price) => price !== null && (!Number.isFinite(price) || price < 0))) {
     return { valid: false, reason: "invalid" }
   }
   return {
     valid: true,
-    prices: { prompt: required[0], completion: required[1], cache: required[2], cacheWrite: optional[0], cacheWrite1h: optional[1] },
+    prices: { prompt: required[0], completion: required[1], cache: required[2], cacheWrite: optional[0], cacheWrite1h: optional[1], priority, flex },
   }
 }
 
@@ -219,6 +289,8 @@ export function buildCostRateSavePayload(model: string, prices: CostRatePrices):
     cache_price_per_1m: prices.cache,
     cache_write_price_per_1m: prices.cacheWrite,
     cache_write_1h_price_per_1m: prices.cacheWrite1h,
+    priority: prices.priority,
+    flex: prices.flex,
   }
 }
 

@@ -29,6 +29,8 @@ export function useSavePricing() {
           cache_price_per_1m: entry.cache_price_per_1m,
           cache_write_price_per_1m: entry.cache_write_price_per_1m,
           cache_write_1h_price_per_1m: entry.cache_write_1h_price_per_1m,
+          priority: entry.priority,
+          flex: entry.flex,
         }),
       })
     },

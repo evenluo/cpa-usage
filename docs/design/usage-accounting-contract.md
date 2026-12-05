@@ -23,9 +23,17 @@ End-to-end Output TPS = canonical output total × 1000 / latency_ms. It includes
 
 Unknown historical execution never supplies either rate. Both are token throughput observations; provider/model tokenization and workloads still affect comparisons.
 
-Request Evidence exposes tokens, execution, Output TPS, End-to-end Output TPS, service tiers, response model and upstream-reported cost only under `attempt_facts`, with no duplicate top-level projections or client fallbacks. Requested, effective (sent), response and upstream-usage service tiers are distinct optional observations. None establishes prices or billing multipliers.
+Request Evidence exposes tokens, execution, Output TPS, End-to-end Output TPS, service tiers, response model and upstream-reported cost only under `attempt_facts`, with no duplicate top-level projections or client fallbacks. Requested, effective (sent), response and upstream-usage service tiers are distinct optional observations; together they decide the [pricing tier](#service-tier-pricing).
 
 Local Cost uses complete canonical facts only: uncached input at the prompt rate, cache-read input at the cache rate, total canonical output at the completion rate, and cache-write input at the optional cache-write rate. When a model has no cache-write rate, cache writes stay at the prompt rate (the previous three-rate estimate). When CPA reports a 1h TTL split, those 1h tokens use the optional 1h cache-write rate, falling back to the cache-write rate. Existing operator rates and aliases remain untouched; the two new rates start empty. Missing pricing, unavailable accounting or non-complete quality must qualify Cost as incomplete/unavailable. This defined local estimate is not an upstream bill.
+
+### Service tier pricing
+
+Each attempt has one pricing tier: `priority`, `flex` or standard. The first non-empty tier among upstream-usage, response, effective (sent) and requested decides, because an upstream may downgrade a requested priority request and many upstreams echo no tier at all. After lowercasing and trimming ASCII whitespace, `priority` and `fast` (OpenAI renamed Priority processing to Fast mode on 2026-07-30) price as priority, `flex` as flex, and every other value (`default`, `auto`, `scale`, `standard`, unknown) as standard. A requested tier the upstream answered as `default` therefore prices as standard.
+
+A Cost Rate may carry optional priority and flex rates for prompt, completion, cache read and cache write. Each empty tier rate keeps the matching standard rate; an empty tier cache-write rate keeps the standard cache-write rate, then the tier prompt rate (OpenAI charges no cache-write premium; Anthropic priority capacity is commitment-based and keeps standard rates). The 1h cache-write rate is not tiered. Tier multipliers are not uniform (OpenAI Fast is 1.75x to 2.5x Standard depending on the model), so the schema stores rates, not multipliers. Cache savings use the tier prompt and cache rates as well.
+
+Hourly rollups carry the normalized pricing tier as a key dimension, so raw Go, raw SQL, incremental rollups and rebuilt rollups price each tier identically. The migration that introduced the dimension defaults existing rollup rows to standard and schedules a rebuild only for hours holding priority or flex attempts.
 
 ## Upstream observations
 
