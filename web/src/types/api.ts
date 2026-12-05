@@ -716,12 +716,13 @@ export interface StatusPayload {
     failed_at?: string
     last_error?: string
   }
+  ingestion?: IngestionStatusPayload
 }
 
-export interface MetricsPayload {
-  uptime_seconds?: number
-  poller_running?: boolean
-  poller_sync_running?: boolean
+/** Ingestion health carried by /status. */
+export interface IngestionStatusPayload {
+  usage_subscription_state?: string
+  errors_subscription_state?: string
   redis_inbox_pending?: number
   redis_events_processed_total?: number
   redis_events_processed_batches_total?: number

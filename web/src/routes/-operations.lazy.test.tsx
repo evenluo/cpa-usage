@@ -32,8 +32,6 @@ describe("Operations rollup coverage", () => {
 describe("Operations ingestion observations", () => {
   it("keeps manual sync separate from populated local observations", () => {
     render(<IngestionObservations
-      isLoading={false}
-      isError={false}
       metrics={{
         redis_inbox_pending: 2,
         redis_events_last_processed_at: "2026-09-07T01:02:03Z",
@@ -54,8 +52,8 @@ describe("Operations ingestion observations", () => {
     expect(screen.queryByText(/last manual sync/i)).not.toBeInTheDocument()
   })
 
-  it("makes a failed metrics request explicit", () => {
-    render(<IngestionObservations isLoading={false} isError metrics={undefined} />)
+  it("makes missing ingestion status explicit", () => {
+    render(<IngestionObservations metrics={undefined} />)
 
     expect(screen.getByText("Ingestion metrics unavailable")).toBeInTheDocument()
     expect(screen.getByText("Couldn't load metrics.")).toBeInTheDocument()

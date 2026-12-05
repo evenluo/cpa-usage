@@ -28,17 +28,15 @@ export const statusPayload = {
   last_run_at: "2026-05-18T09:30:00Z",
   timezone: "Asia/Shanghai",
   version: "e2e",
-}
-
-export const metricsPayload = {
-  uptime_seconds: 3_600,
-  poller_running: true,
-  poller_sync_running: false,
-  redis_inbox_pending: 2,
-  redis_events_processed_total: 25,
-  redis_events_processed_batches_total: 2,
-  redis_events_last_processed_at: "2026-09-07T01:02:03Z",
-  redis_events_processing_rate_per_minute: 12.5,
+  ingestion: {
+    usage_subscription_state: "subscribed",
+    errors_subscription_state: "subscribed",
+    redis_inbox_pending: 2,
+    redis_events_processed_total: 25,
+    redis_events_processed_batches_total: 2,
+    redis_events_last_processed_at: "2026-09-07T01:02:03Z",
+    redis_events_processing_rate_per_minute: 12.5,
+  },
 }
 
 export const usageOverviewPayload = {
@@ -383,9 +381,6 @@ export interface MockAPIOptions {
 }
 
 export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
-  await page.route("**/metrics", async (route) => {
-    await route.fulfill({ json: metricsPayload })
-  })
 
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()

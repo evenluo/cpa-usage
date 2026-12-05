@@ -14,10 +14,6 @@ export function apiPath(path: string): string {
 	return withBasePath(`/api/v1${path}`)
 }
 
-export function metricsPath(): string {
-	return withBasePath("/metrics")
-}
-
 const cpaStoragePrefix = "enc::v2::"
 const cpaUserAgentStoragePrefix = "enc::v1::"
 const cpaStorageSeed = "cli-proxy-api-webui::secure-storage"
@@ -128,17 +124,6 @@ export async function apiFetchBlob(path: string, options?: RequestInit): Promise
   }
 
   return response.blob()
-}
-
-export async function metricsFetch<T>(): Promise<T> {
-	const response = await fetch(metricsPath())
-
-	if (!response.ok) {
-		const text = await response.text().catch(() => "Unknown error")
-		throw new ApiError(response.status, text)
-	}
-
-	return response.json() as Promise<T>
 }
 
 function apiErrorMessage(body: string): string {

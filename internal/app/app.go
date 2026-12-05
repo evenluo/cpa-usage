@@ -72,10 +72,9 @@ type App struct {
 	httpCancel     context.CancelFunc
 	httpWG         sync.WaitGroup
 
-	metricsMu              sync.Mutex
-	lastMetricsSampleAt    time.Time
-	lastMetricsEventsTotal int64
-	httpMetrics            httpRequestMetrics
+	ingestionMu              sync.Mutex
+	lastIngestionSampleAt    time.Time
+	lastIngestionEventsTotal int64
 }
 
 type appCloseAttempt struct {
@@ -198,7 +197,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		authConfig,
 		authHandler,
 		cfg.AppBasePath,
-		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient), PriceSync: service.NewPriceSyncService(pricingService, pricecatalog.NewFetcher())},
+		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Ingestion: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient), PriceSync: service.NewPriceSyncService(pricingService, pricecatalog.NewFetcher())},
 	)
 	appInstance.Server = &http.Server{
 		Addr:    ":" + cfg.AppPort,
