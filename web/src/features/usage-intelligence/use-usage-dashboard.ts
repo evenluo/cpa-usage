@@ -121,6 +121,13 @@ export function useUsageDashboard(activeTab: DashboardTab = DEFAULT_DASHBOARD_TA
     setGranularity(null)
   }, [])
 
+  // Leaving Health unmounts Model mappings (its <details> reopens closed), so
+  // drop the expanded state and its pinned summary snapshot with it.
+  if (!isHealthTab && (modelMappingsExpanded || modelMappingDetailScope !== null)) {
+    setModelMappingsExpandedState(false)
+    setModelMappingDetailScope(null)
+  }
+
   const setProvider = useCallback((nextProvider: string) => {
     setProviderState(nextProvider)
     setModelMappingsExpandedState(false)

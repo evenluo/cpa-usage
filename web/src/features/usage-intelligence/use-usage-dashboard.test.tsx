@@ -296,6 +296,31 @@ describe("useUsageDashboard", () => {
     expect(result.current.modelMappingsSummaryData?.window_end).toBe("2026-09-08T12:01:00Z")
     expect(useModelMappings).toHaveBeenLastCalledWith("", false, windowEnd)
   })
+
+  it("drops the expanded model-mapping snapshot when leaving the Health tab", () => {
+    const windowEnd = "2026-09-08T12:00:00Z"
+    let summary = {
+      window_start: "2026-09-07T12:00:00Z",
+      window_end: windowEnd,
+      total_attempts: 3,
+      observed_alias_attempts: 2,
+      missing_alias_attempts: 1,
+      alias_coverage: 200 / 3,
+      displayed_mappings: 2,
+    }
+    vi.mocked(useModelMappingsSummary).mockImplementation(() => ({ data: summary, isLoading: false, refetch: vi.fn(), error: null }) as never)
+    const { result, rerender } = renderHook(({ tab }) => useUsageDashboard(tab), { initialProps: { tab: "health" } as { tab: "health" | "usage" } })
+
+    act(() => result.current.setModelMappingsExpanded(true))
+    expect(useModelMappings).toHaveBeenLastCalledWith("", true, windowEnd)
+
+    rerender({ tab: "usage" })
+    summary = { ...summary, window_end: "2026-09-08T12:05:00Z" }
+    rerender({ tab: "health" })
+
+    expect(useModelMappings).toHaveBeenLastCalledWith("", false, "")
+    expect(result.current.modelMappingsSummaryData?.window_end).toBe("2026-09-08T12:05:00Z")
+  })
 })
 
 

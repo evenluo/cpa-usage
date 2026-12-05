@@ -185,6 +185,8 @@ test("dashboard renders account capacity, diagnostics, and analysis layers", asy
   await page.getByRole("tab", { name: /Usage/ }).click()
   await expect(page).not.toHaveURL(/tab=/)
   await expect(page.getByText("Trends")).toBeVisible()
+  // Live Capacity stays mounted but hidden so in-flight quota refreshes keep their state.
+  await expect(page.getByRole("heading", { name: /^Live Capacity/ })).toBeHidden()
 
   // Keyboard: arrows move focus and selection together; Back returns to the previous tab.
   await page.getByRole("tab", { name: /Usage/ }).press("ArrowRight")

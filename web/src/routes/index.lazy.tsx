@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router"
 import { Activity, BarChart3, Gauge, type LucideIcon } from "lucide-react"
 import { KpiCard } from "@/components/intelligence/kpi-card"
@@ -81,6 +81,10 @@ function DashboardPage() {
     void navigate({ search: tab === "usage" ? {} : { tab } })
   }
   const dashboard = useUsageDashboard(activeTab)
+  // Live Capacity stays mounted (hidden) after its first visit so in-flight quota
+  // refresh tasks keep polling and keep their results while another tab is open.
+  const [capacityVisited, setCapacityVisited] = useState(activeTab === "capacity")
+  if (activeTab === "capacity" && !capacityVisited) setCapacityVisited(true)
   const { summary } = dashboard.coreAnalyticsData ?? {}
   const { surfaces, viewModel, loadPlan } = dashboard
   const { providerOptions, leaderboardSortLabel, cacheReadShareCaption, cacheReadShareValue, kpiData } = viewModel
@@ -248,7 +252,11 @@ function DashboardPage() {
       ) : null}
 
       {/* Live quota and concurrency keep their own refresh cadence. */}
-      {activeTab === "capacity" ? <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} /> : null}
+      {capacityVisited ? (
+        <div hidden={activeTab !== "capacity"}>
+          <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} />
+        </div>
+      ) : null}
       </div>
     </div>
   )
