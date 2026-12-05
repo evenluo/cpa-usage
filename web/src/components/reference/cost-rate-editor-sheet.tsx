@@ -61,9 +61,11 @@ function CostRateEditor({ model, entry, workbench }: { model: string; entry?: Pr
         className="space-y-6"
         onSubmit={(event) => {
           event.preventDefault()
-          if (changed) void save()
+          if (changed && !workbench.saving) void save()
         }}
       >
+        {/* Inputs lock while saving so the saved draft is exactly what the editor shows when it closes. */}
+        <fieldset disabled={workbench.saving} className="space-y-6">
         <fieldset className="space-y-3">
           <legend className="text-sm font-semibold">Standard rates <span className="font-normal text-muted-foreground">· required, USD per 1M tokens</span></legend>
           <div className="grid grid-cols-3 gap-3">
@@ -129,6 +131,7 @@ function CostRateEditor({ model, entry, workbench }: { model: string; entry?: Pr
           ) : null}
         </fieldset>
         <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
+        </fieldset>
       </form>
     </Sheet>
   )

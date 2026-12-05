@@ -223,6 +223,15 @@ describe("Cost rate panel", () => {
     expect(workbench.closeEditor).toHaveBeenCalledWith("gpt-5")
   })
 
+  it("locks the rate inputs while a save is in flight", () => {
+    vi.mocked(useCostRateWorkbench).mockReturnValue(rateWorkbench({ editingModel: "gpt-5", saving: true }))
+    render(<ReferencePage tab="rates" onSelectTab={vi.fn()} />)
+
+    const sheet = screen.getByRole("dialog")
+    expect(within(sheet).getByRole("spinbutton", { name: "Prompt" })).toBeDisabled()
+    expect(within(sheet).getByRole("button", { name: "Saving…" })).toBeDisabled()
+  })
+
   it("ignores Escape while the draft has unsaved changes", async () => {
     const workbench = rateWorkbench({ editingModel: "gpt-5" })
     vi.mocked(useCostRateWorkbench).mockReturnValue(workbench)
