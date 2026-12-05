@@ -8,7 +8,9 @@ import {
   describePriceSyncChanges,
   isPriceSyncApplicable,
   PRICE_SYNC_SOURCES,
+  priceSyncSelectionState,
   selectedPriceSyncEntries,
+  setPriceSyncRowsSelected,
 } from "@/features/reference-data/price-sync"
 import { useApplyPriceSync, usePriceSyncPreview, usePricing } from "@/hooks/usePricing"
 import type { PriceSyncModel, PriceSyncPreview, PriceSyncSource } from "@/types/api"
@@ -99,6 +101,12 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
   const counts = preview ? countPriceSyncStatuses(preview.models) : null
   const notFound = preview?.models.filter((row) => row.status === "not_found").map((row) => row.model) ?? []
   const selectedCount = preview ? selectedPriceSyncEntries(preview.models, selected).length : 0
+  const applicableNew = applicable.filter((row) => row.status === "new").length
+  const applicableChanged = applicable.length - applicableNew
+  const selectionState = preview ? priceSyncSelectionState(preview.models, selected) : "none"
+  const selectRows = (checked: boolean, status?: "new" | "changed") => {
+    if (preview) setSelected((current) => setPriceSyncRowsSelected(preview.models, current, checked, status))
+  }
 
   return (
     <div className="space-y-3">
@@ -147,41 +155,66 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
           {applicable.length === 0 ? (
             <p className="text-sm text-muted-foreground">Stored cost rates already match the catalog.</p>
           ) : (
-            <ul className="space-y-2">
-              {applicable.map((row) => {
-                const badge = STATUS_BADGES[row.status]
-                return (
-                  <li key={row.model} className="rounded-md border border-border p-2">
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={selected.has(row.model)}
-                        onChange={() => toggle(row.model)}
-                        aria-label={`Apply catalog rates to ${row.model}`}
-                      />
-                      <span className="min-w-0 flex-1 space-y-1">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium">{row.model}</span>
-                          <Badge variant={badge.variant} className="text-[10px]">{badge.label}</Badge>
-                          {row.catalog_key !== row.model ? <span className="text-[10px] text-muted-foreground">from {row.catalog_key}</span> : null}
-                        </span>
-                        <span className="block text-xs tabular-nums text-muted-foreground">
-                          {describePriceSyncChanges(row).map((change) => (
-                            <span key={change.field} className="mr-3 inline-block">
-                              {change.label} {row.status === "new" ? formatRate(change.to) : `${formatRate(change.from)} → ${formatRate(change.to)}`}
-                            </span>
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-2 py-1.5 text-xs">
+                <label className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    ref={(node) => {
+                      if (node) node.indeterminate = selectionState === "some"
+                    }}
+                    checked={selectionState === "all"}
+                    onChange={() => selectRows(selectionState !== "all")}
+                  />
+                  Select all ({applicable.length})
+                </label>
+                {applicableNew > 0 ? (
+                  <button type="button" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => selectRows(true, "new")}>
+                    Select new ({applicableNew})
+                  </button>
+                ) : null}
+                {applicableChanged > 0 ? (
+                  <button type="button" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => selectRows(true, "changed")}>
+                    Select changed ({applicableChanged})
+                  </button>
+                ) : null}
+              </div>
+              <ul className="space-y-2">
+                {applicable.map((row) => {
+                  const badge = STATUS_BADGES[row.status]
+                  return (
+                    <li key={row.model} className="rounded-md border border-border p-2">
+                      <label className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={selected.has(row.model)}
+                          onChange={() => toggle(row.model)}
+                          aria-label={`Apply catalog rates to ${row.model}`}
+                        />
+                        <span className="min-w-0 flex-1 space-y-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-medium">{row.model}</span>
+                            <Badge variant={badge.variant} className="text-[10px]">{badge.label}</Badge>
+                            {row.catalog_key !== row.model ? <span className="text-[10px] text-muted-foreground">from {row.catalog_key}</span> : null}
+                          </span>
+                          <span className="block text-xs tabular-nums text-muted-foreground">
+                            {describePriceSyncChanges(row).map((change) => (
+                              <span key={change.field} className="mr-3 inline-block">
+                                {change.label} {row.status === "new" ? formatRate(change.to) : `${formatRate(change.from)} → ${formatRate(change.to)}`}
+                              </span>
+                            ))}
+                          </span>
+                          {row.notes.map((note) => (
+                            <span key={note} className="block text-[11px] text-amber-700 dark:text-amber-300">{note}</span>
                           ))}
                         </span>
-                        {row.notes.map((note) => (
-                          <span key={note} className="block text-[11px] text-amber-700 dark:text-amber-300">{note}</span>
-                        ))}
-                      </span>
-                    </label>
-                  </li>
-                )
-              })}
-            </ul>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
           )}
           {notFound.length > 0 ? (
             <p className="text-[11px] text-muted-foreground">Not in catalog (set manually): {notFound.join(", ")}</p>

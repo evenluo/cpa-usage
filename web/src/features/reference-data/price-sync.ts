@@ -73,3 +73,29 @@ export function countPriceSyncStatuses(rows: PriceSyncModel[]): Record<PriceSync
   for (const row of rows) counts[row.status] += 1
   return counts
 }
+
+export type PriceSyncSelectionState = "none" | "some" | "all"
+
+/** How much of the applicable (new or changed) rows is checked, for a tri-state select-all box. */
+export function priceSyncSelectionState(rows: PriceSyncModel[], selected: Set<string>): PriceSyncSelectionState {
+  const applicable = rows.filter(isPriceSyncApplicable)
+  const checked = applicable.filter((row) => selected.has(row.model)).length
+  if (checked === 0) return "none"
+  return checked === applicable.length ? "all" : "some"
+}
+
+/** Checks every applicable row, or only those with one status; unchecks them all when `checked` is false. */
+export function setPriceSyncRowsSelected(
+  rows: PriceSyncModel[],
+  selected: Set<string>,
+  checked: boolean,
+  status?: "new" | "changed",
+): Set<string> {
+  const next = new Set(selected)
+  for (const row of rows) {
+    if (!isPriceSyncApplicable(row) || (status && row.status !== status)) continue
+    if (checked) next.add(row.model)
+    else next.delete(row.model)
+  }
+  return next
+}
