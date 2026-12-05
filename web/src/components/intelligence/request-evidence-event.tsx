@@ -102,11 +102,13 @@ function formatUSD(value: number): string {
   return `$${value.toLocaleString("en", { maximumFractionDigits: 6, minimumFractionDigits: 2 })}`
 }
 
-export function formatUpstreamCost(cost: UpstreamAttemptCost | null): string {
-  if (!cost || cost.cost_usd === null) return "-"
-  if (!cost.is_byok) return formatUSD(cost.cost_usd)
-  const provider = cost.upstream_inference_cost_usd === null ? "BYOK" : `BYOK, provider billed ${formatUSD(cost.upstream_inference_cost_usd)} separately`
-  return `${formatUSD(cost.cost_usd)} · ${provider}`
+export function formatUpstreamCost(cost: UpstreamAttemptCost | null | undefined): string {
+  if (!cost) return "-"
+  const parts: string[] = []
+  if (cost.cost_usd !== null) parts.push(formatUSD(cost.cost_usd))
+  if (cost.is_byok) parts.push("BYOK")
+  if (cost.upstream_inference_cost_usd !== null) parts.push(`provider billed ${formatUSD(cost.upstream_inference_cost_usd)} separately`)
+  return parts.length > 0 ? parts.join(" · ") : "-"
 }
 
 function formatOptionalBoolean(value: boolean | null | undefined): string {

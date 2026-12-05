@@ -84,7 +84,7 @@ var usageEventsCSVHeader = []string{
 	"canonical_cache_write_tokens",
 	"canonical_unclassified_tokens",
 	"canonical_total_tokens",
-	"upstream_response_model",
+	"response_model",
 	"effective_service_tier",
 	"upstream_service_tier",
 	"cache_write_5m_tokens",

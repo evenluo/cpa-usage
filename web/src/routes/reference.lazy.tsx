@@ -263,7 +263,7 @@ export function ReferencePage() {
                       label="Cache write 1h"
                       value={draft.cacheWrite1h}
                       placeholder="= Cache write"
-                      title="Optional rate for 1-hour TTL cache writes. Empty keeps the cache-write rate."
+                      title="Optional rate for 1-hour TTL cache writes. Empty keeps the cache-write rate. 30m and 12h TTL writes use the cache-write rate."
                       onChange={(value) => updateDraft(model, "cacheWrite1h", value)}
                     />
                     <Button

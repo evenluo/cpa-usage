@@ -28,8 +28,10 @@ func (s pricingStub) ListUsedModels(context.Context) ([]string, error) {
 	return s.usedModels, s.err
 }
 
+// ListPricing ignores err: the stub's err models UpdatePricing failures, and
+// PUT reads stored rates before it updates.
 func (s pricingStub) ListPricing(context.Context) ([]entities.ModelPriceSetting, error) {
-	return s.pricing, s.err
+	return s.pricing, nil
 }
 
 func (s *pricingStub) UpdatePricing(_ context.Context, input servicedto.UpdatePricingInput) (*entities.ModelPriceSetting, error) {
@@ -207,4 +209,43 @@ func TestUpdatePricingRouteMapsUnexpectedErrorsAsInternal(t *testing.T) {
 	if resp.Code != http.StatusInternalServerError || !contains(resp.Body.String(), "internal server error") {
 		t.Fatalf("unexpected update 500 response: %d %s", resp.Code, resp.Body.String())
 	}
+}
+
+func TestUpdatePricingRouteKeepsOmittedCacheWriteRatesAndClearsExplicitNull(t *testing.T) {
+	stored5m, stored1h := 3.75, 6.0
+	for _, test := range []struct {
+		name           string
+		body           string
+		wantCacheWrite *float64
+		wantCache1h    *float64
+	}{
+		{name: "omitted fields keep stored rates", body: `{"prompt_price_per_1m":3,"completion_price_per_1m":15,"cache_price_per_1m":0.3}`, wantCacheWrite: &stored5m, wantCache1h: &stored1h},
+		{name: "explicit null clears", body: `{"prompt_price_per_1m":3,"completion_price_per_1m":15,"cache_price_per_1m":0.3,"cache_write_price_per_1m":null,"cache_write_1h_price_per_1m":null}`},
+		{name: "explicit value replaces", body: `{"prompt_price_per_1m":3,"completion_price_per_1m":15,"cache_price_per_1m":0.3,"cache_write_price_per_1m":4,"cache_write_1h_price_per_1m":null}`, wantCacheWrite: func() *float64 { v := 4.0; return &v }()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &pricingStub{
+				pricing: []entities.ModelPriceSetting{{Model: "claude-sonnet", PromptPricePer1M: 3, CacheWritePricePer1M: &stored5m, CacheWrite1hPricePer1M: &stored1h}},
+				updated: &entities.ModelPriceSetting{Model: "claude-sonnet"},
+			}
+			router := NewRouter(nil, nil, nil, provider, AuthConfig{}, nil, "", OptionalProviders{})
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/pricing/claude-sonnet", strings.NewReader(test.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			if resp.Code != http.StatusOK || provider.lastUpdate == nil {
+				t.Fatalf("unexpected update response: %d %s", resp.Code, resp.Body.String())
+			}
+			if !equalOptionalPrice(provider.lastUpdate.CacheWritePricePer1M, test.wantCacheWrite) || !equalOptionalPrice(provider.lastUpdate.CacheWrite1hPricePer1M, test.wantCache1h) {
+				t.Fatalf("cache-write rates: %v %v", provider.lastUpdate.CacheWritePricePer1M, provider.lastUpdate.CacheWrite1hPricePer1M)
+			}
+		})
+	}
+}
+
+func equalOptionalPrice(got, want *float64) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
 }

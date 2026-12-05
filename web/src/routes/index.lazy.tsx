@@ -66,10 +66,10 @@ function DashboardPage() {
           isLoading={surfaces.kpis.status === "loading"}
           tone="terracotta"
           details={
-            summary && summary.upstream_cost.attempts > 0 ? (
+            summary?.upstream_cost?.attempts ? (
               <p
                 className="mt-1 text-xs text-muted-foreground"
-                title="Amount the upstream reported charging, summed over attempts that reported it. Cost above is the local rate-card estimate."
+                title="Amount the upstream reported charging, summed over attempts that reported it. For BYOK routes this is the router fee only; the provider bills its own charge separately and it is not included. Cost above is the local rate-card estimate."
                 data-testid="kpi-upstream-cost"
               >
                 Upstream-reported {formatCost(summary.upstream_cost.total_usd)} · {summary.upstream_cost.attempts.toLocaleString("en")} attempts

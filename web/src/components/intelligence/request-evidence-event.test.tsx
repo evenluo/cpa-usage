@@ -138,7 +138,7 @@ describe("RequestEvidenceEvent", () => {
     expect(value("Sent service tier")).toHaveTextContent("priority")
     expect(value("Upstream usage tier")).toHaveTextContent("flex")
     expect(value("Upstream model")).toHaveTextContent("gpt-5-2026-11-01 (differs from gpt-5)")
-    expect(value("Upstream-reported cost")).toHaveTextContent("$0.0042 · BYOK, provider billed $0.084 separately")
+    expect(value("Upstream-reported cost")).toHaveTextContent("$0.0042 · BYOK · provider billed $0.084 separately")
     expect(value("Cache write 5m")).toHaveTextContent("0")
     expect(value("Cache write 1h")).toHaveTextContent("1")
   })
