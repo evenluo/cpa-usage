@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-12-04T08:00:00Z",
+  "latency_ms": 1200,
+  "ttft_ms": 200,
+  "source": "fixture-account",
+  "auth_index": "fixture-auth",
+  "access_token_sha256": "SENSITIVE_TOKEN_HASH",
+  "client_ip": "SENSITIVE_IP",
+  "resolved_client_ip": "SENSITIVE_RESOLVED_IP",
+  "x_forwarded_for": "SENSITIVE_XFF",
+  "user_agent": "SENSITIVE_UA",
+  "tokens": {
+    "input_tokens": 100,
+    "output_tokens": 30,
+    "reasoning_tokens": 12,
+    "cached_tokens": 40,
+    "cache_read_tokens": 40,
+    "cache_read_tokens_present": true,
+    "cache_creation_tokens": 10,
+    "cache_creation_5m_tokens": 4,
+    "cache_creation_1h_tokens": 6,
+    "text_input_tokens": 100,
+    "total_tokens": 180
+  },
+  "failed": false,
+  "generate": true,
+  "stream": true,
+  "fail": {
+    "status_code": 200,
+    "body": ""
+  },
+  "response_headers": {
+    "X-Fixture": "SENSITIVE_HEADER"
+  },
+  "accounting_version": 2,
+  "token_breakdown": {
+    "schema_version": 2,
+    "quality": "complete",
+    "total_tokens": 180,
+    "input": {
+      "total_tokens": 150,
+      "uncached_tokens": 100,
+      "cache_read_tokens": 40,
+      "cache_write_tokens": 10
+    },
+    "output": {
+      "total_tokens": 30,
+      "non_reasoning_tokens": 18,
+      "reasoning_tokens": 12
+    },
+    "unclassified_tokens": 0
+  },
+  "provider": "claude",
+  "base_url": "SENSITIVE_BASE_URL",
+  "auth_id": "DEFERRED_AUTH_ID",
+  "executor_type": "ClaudeExecutor",
+  "model": "fixture-model",
+  "alias": "fixture-alias",
+  "endpoint": "/v1/messages",
+  "auth_type": "auth_file",
+  "api_key": "fixture-key",
+  "is_native_key": true,
+  "access_provider": "DEFERRED_ACCESS_PROVIDER",
+  "request_id": "fixture-request",
+  "execution_id": "DEFERRED_EXECUTION",
+  "selection_id": "DEFERRED_SELECTION",
+  "trace_id": "DEFERRED_TRACE",
+  "session_id": "DEFERRED_SESSION",
+  "parent_session_id": "DEFERRED_PARENT",
+  "node_kind": "DEFERRED_NODE_KIND",
+  "reasoning_effort": "high",
+  "service_tier": "auto",
+  "effective_service_tier": "auto",
+  "response_service_tier": "standard",
+  "upstream_service_tier": "standard",
+  "response_model": "fixture-model-20261101",
+  "speed": "DEFERRED_SPEED",
+  "inference_geo": "DEFERRED_GEO",
+  "cache_details": {
+    "ttl": "DEFERRED_TTL",
+    "ephemeral_5m_input_tokens": 4,
+    "ephemeral_1h_input_tokens": 6
+  },
+  "tool_usage_details": {
+    "web_search_calls": 1
+  }
+}

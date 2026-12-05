@@ -3,7 +3,7 @@
 Status: current
 Authority: [Accounting v2 direct cut](accounting-v2-direct-cut.md), ADR 0008 and ADR 0009.
 
-CPA Usage supports the Accounting v2 queue contract pinned to CPA v7.2.152 at `c76dfd4e0edabab9000628b1560ab8ab379eadb8`. It has no old-producer mode, mixed-version decoder, legacy metric fallback or feature switch. [Canonical usage accounting](usage-accounting-contract.md) defines admission, metric units, quality, estimates and raw/rollup ownership.
+CPA Usage supports the Accounting v2 queue contract pinned to CPA v8.1.15 at `720de54a1f26acd9dc50b08ae7132ba5ba2fbc80`. Accounting v2 itself (`accounting_version=2`, `token_breakdown` schema 2) is unchanged since v7.2.152 (`c76dfd4e0edabab9000628b1560ab8ab379eadb8`), so v7.2.152 producers remain admissible; v8 adds optional per-attempt observations (service tiers, response model, cache-write TTL split, upstream-reported cost) that stay absent when a producer or upstream does not report them. See [Canonical usage accounting](usage-accounting-contract.md#upstream-observations). It has no old-producer mode, mixed-version decoder, legacy metric fallback or feature switch. [Canonical usage accounting](usage-accounting-contract.md) defines admission, metric units, quality, estimates and raw/rollup ownership.
 
 Account availability, auth renewal, passive quota and model definitions are observations from CPA management responses. Missing quota, renewal or capability facts remain unknown even on a supported producer; they are not healthy/zero values. Retry eligibility is not a recovery guarantee. Registered model support does not prove current routing availability. Source timestamps and truthful partial reads remain necessary runtime semantics.
 

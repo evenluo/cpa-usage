@@ -5,7 +5,7 @@ Authority: [accepted Accounting v2 direct cut](accounting-v2-direct-cut.md), sup
 
 ## One metric source
 
-CPA v7.2.152 (`c76dfd4e0edabab9000628b1560ab8ab379eadb8`) supplies Accounting v2 on every queue message. The queue producer calls `EnsureTokenBreakdownForProvider` before serializing `accounting_version=2`, `token_breakdown`, `generate`, and `stream`.
+CPA v8.1.15 (`720de54a1f26acd9dc50b08ae7132ba5ba2fbc80`) supplies Accounting v2 on every queue message; the Accounting v2 schema is unchanged since v7.2.152 (`c76dfd4e0edabab9000628b1560ab8ab379eadb8`). The queue producer calls `EnsureTokenBreakdownForProvider` before serializing `accounting_version=2`, `token_breakdown`, `generate`, and `stream`.
 
 The consumer admits that contract only. `internal/cpa` owns the typed external DTO; `internal/service` owns the replay-safe projection and admission; `internal/repository` owns canonical validation, per-attempt interpretation, metric reads and aggregation. All token consumers use canonical buckets, including selected-window KPI/trend/contributors, overview/analysis, mappings, Request Evidence and CSV. Stored historical scalar columns never supply an alternate metric.
 
@@ -23,9 +23,20 @@ End-to-end Output TPS = canonical output total × 1000 / latency_ms. It includes
 
 Unknown historical execution never supplies either rate. Both are token throughput observations; provider/model tokenization and workloads still affect comparisons.
 
-Request Evidence exposes tokens, execution, Output TPS, End-to-end Output TPS and service tiers only under `attempt_facts`, with no duplicate top-level projections or client fallbacks. Requested and response service tier are distinct optional observations. Neither establishes prices or billing multipliers.
+Request Evidence exposes tokens, execution, Output TPS, End-to-end Output TPS, service tiers, response model and upstream-reported cost only under `attempt_facts`, with no duplicate top-level projections or client fallbacks. Requested, effective (sent), response and upstream-usage service tiers are distinct optional observations. None establishes prices or billing multipliers.
 
-Local three-rate Cost uses complete canonical facts only: uncached plus cache-write input at the prompt rate, cache-read input at the cache rate, and total canonical output at the completion rate. Existing operator rates and aliases remain untouched. Missing pricing, unavailable accounting or non-complete quality must qualify Cost as incomplete/unavailable. This defined local estimate is not an upstream bill.
+Local Cost uses complete canonical facts only: uncached input at the prompt rate, cache-read input at the cache rate, total canonical output at the completion rate, and cache-write input at the optional cache-write rate. When a model has no cache-write rate, cache writes stay at the prompt rate (the previous three-rate estimate). When CPA reports a 1h TTL split, those 1h tokens use the optional 1h cache-write rate, falling back to the cache-write rate. Existing operator rates and aliases remain untouched; the two new rates start empty. Missing pricing, unavailable accounting or non-complete quality must qualify Cost as incomplete/unavailable. This defined local estimate is not an upstream bill.
+
+## Upstream observations
+
+CPA v8 adds optional facts that never gate admission. The decoder allowlists exactly these and stores each as nullable, so absence never reads as zero or as "same as requested":
+
+- `effective_service_tier` (tier CPA sent upstream after translation and payload overrides) and `upstream_service_tier` (tier inside the upstream usage object), next to the existing requested and response tiers.
+- `response_model`: the model name the upstream response reported. Request Evidence shows it and marks a case-insensitive mismatch with the routed model as "differs"; dated snapshot names also differ, so a mismatch is an observation, not proof of substitution.
+- `tokens.cache_creation_5m_tokens` / `tokens.cache_creation_1h_tokens`: the TTL split of canonical cache-write input. It is kept only when both values are nonnegative and their sum does not exceed `token_breakdown.input.cache_write_tokens`; otherwise the split is stored as absent and the attempt is still admitted. CPA v8.1.15 also sends `cache_creation_30m_tokens` and `cache_creation_12h_tokens` (OpenAI-style retention buckets); they are not allowlisted, so those writes stay inside the canonical cache-write bucket and use the cache-write rate, and Request Evidence shows no 5m/1h split for them.
+- `cost_details.cost` (USD; OpenRouter-style `usage.cost`), or `cost_in_usd_ticks / 10^10` when only xAI ticks are reported, plus `is_byok` and `upstream_inference_cost`. Negative or non-finite values are stored as absent; a reported but unusable `cost` does not fall back to ticks. For BYOK attempts the provider's own charge is displayed beside the reported cost and never summed into it, because OpenRouter documents `cost` as the account charge without defining BYOK totals.
+
+Upstream-reported cost is a separate metric from local Cost: the analytics summary carries `upstream_cost.total_usd` and `upstream_cost.attempts` over attempts that reported one, from raw events and rollups alike. It does not replace or complete the local estimate. For BYOK attempts the summed value is only the router's fee. Tool usage, modality counters, trace/selection ids and other v8 payload fields remain outside the allowlist.
 
 ## Intake and history
 
@@ -35,7 +46,7 @@ The persisted inbox row and `PoppedAt` remain the owners of replay identity/time
 
 ## Aggregates and upgrade
 
-Canonical sums and valid quality populations are projected into hourly rollups by the existing transactional rebuild owner. Complete-only prompt/cache-read/output sums and a complete-zero attempt count support the same Cost formula and known/unknown distinction for raw and covered rollup reads. A complete zero-token attempt has known zero Cost without pricing; mixed known and unknown costs are partial. Overview series carries Cost status for every observed bucket. No new worker, cache, version switch, or recovery owner exists.
+Canonical sums and valid quality populations are projected into hourly rollups by the existing transactional rebuild owner. Complete-only prompt/cache-read/output/cache-write/1h-cache-write sums, upstream-cost sums and a complete-zero attempt count support the same Cost formula and known/unknown distinction for raw and covered rollup reads. A complete zero-token attempt has known zero Cost without pricing; mixed known and unknown costs are partial. Overview series carries Cost status for every observed bucket. No new worker, cache, version switch, or recovery owner exists.
 
 For a first upgrade from published main, every pre-upgrade event is canonical-absent. The one-time rollup migration initializes `accounting_absent_attempts=request_count`, leaves all newly added canonical/quality sums zero and preserves every backfill checkpoint/lifecycle field. The same migration removes inactive scalar columns from the derived rollup table; only raw event scalars retain archival value. Subsequent incoming events rebuild only their affected hours. Unpublished intermediate binaries are not supported upgrade sources. Existing pending backfill work retains its original scope.
 

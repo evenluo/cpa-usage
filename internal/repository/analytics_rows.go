@@ -16,6 +16,8 @@ type analyticsAggregateRow struct {
 	CacheSavings                        float64
 	CacheSavingsEligibleRows            int64
 	CacheSavingsIneligibleRows          int64
+	UpstreamCostUSD                     float64
+	UpstreamCostAttempts                int64
 	MissingPricingEvents                int64
 	PricedBillableEvents                int64
 	AccountingAbsentAttempts            int64

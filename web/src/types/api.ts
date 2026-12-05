@@ -27,6 +27,14 @@ export interface UsageAttemptFacts {
   stream: boolean | null
   request_service_tier: string | null
   response_service_tier: string | null
+  /** Tier CPA sent upstream after protocol translation and payload overrides. */
+  effective_service_tier: string | null
+  /** Tier reported inside the upstream usage object. */
+  upstream_service_tier: string | null
+  /** Model name the upstream response reported; null when not reported. */
+  response_model: string | null
+  /** Cost the upstream reported for this attempt; null when it reported none. */
+  upstream_cost: UpstreamAttemptCost | null
   /** Null for attempts that report reasoning: TTFT cannot bound their generation window. */
   output_tps: number | null
   /** Canonical output over the whole attempt latency, including queueing, prefill and reasoning. */
@@ -34,7 +42,21 @@ export interface UsageAttemptFacts {
   accounting: CanonicalComposition<number | null> & {
     state: AccountingState
     quality: AccountingQuality | null
+    input: { cache_write_5m_tokens: number | null; cache_write_1h_tokens: number | null }
   }
+}
+
+export interface UpstreamAttemptCost {
+  cost_usd: number | null
+  is_byok: boolean | null
+  /** Charge from the BYOK provider itself; shown beside cost_usd, never added to it. */
+  upstream_inference_cost_usd: number | null
+}
+
+/** Upstream-reported spend over the attempts whose upstream returned a cost. */
+export interface UpstreamCostSummary {
+  total_usd: number
+  attempts: number
 }
 
 export interface AnalyticsSummary {
@@ -56,6 +78,7 @@ export interface AnalyticsSummary {
   cache_read_coverage: number
   cache_read_share_state: CacheReadShareState
   estimated_cache_savings?: number
+  upstream_cost: UpstreamCostSummary
 }
 
 export interface TrendPoint {
@@ -627,6 +650,10 @@ export interface PricingEntry {
   prompt_price_per_1m: number
   completion_price_per_1m: number
   cache_price_per_1m: number
+  /** Null keeps cache-write input at the prompt rate. */
+  cache_write_price_per_1m: number | null
+  /** Null keeps 1h-TTL cache-write input at the cache-write rate. */
+  cache_write_1h_price_per_1m: number | null
 }
 
 export interface PricingPayload {

@@ -39,4 +39,6 @@ type UsageEvent struct {
 	Generate            *bool
 	Stream              *bool
 	ResponseServiceTier *string
+
+	UsageUpstreamObservation `gorm:"embedded"`
 }
