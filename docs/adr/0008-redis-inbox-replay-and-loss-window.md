@@ -15,7 +15,7 @@ CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe 
 - Bad-row isolation otherwise remains unchanged. Event identity and local replay deduplication are now owned by ADR 0009.
 - The [accounting-v2 extension](../design/usage-accounting-contract.md) preserves typed canonical/execution facts. Unsupported or malformed v2 messages use the existing explicit decode_failed isolation. There is no legacy-success fallback or malformed-field sentinel protocol; the destructive-pop boundary is unchanged.
 - There is no automatic recovery for either the ambiguous interval where an `LPOP` response is lost or the interval between a successful response and the SQLite commit. An authoritative CPA claim/ack capability, requeue policy, schema change, or replay service requires a later contract decision.
-- Redis reads are bounded by the request context and positive `REQUEST_TIMEOUT`. HTTP fallback is allowed only when failure is proven to precede a destructive `LPOP`; write, response-read, cancellation, or timeout failure after the command may have started ends the pull without switching transports.
+- Redis reads are bounded by the request context and positive `REQUEST_TIMEOUT`. The queue is read only over the RESP protocol (the CPA HTTP queue fallback was removed in 2026-12); any failure, including one after the `LPOP` may have started, ends the pull and the drain retries after its backoff.
 
 ## Consequences
 

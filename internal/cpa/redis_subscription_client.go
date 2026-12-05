@@ -3,7 +3,6 @@ package cpa
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -28,11 +27,6 @@ const (
 	// connection can look subscribed. CPA answers PING inside a subscription.
 	redisSubscriptionKeepaliveInterval = 30 * time.Second
 )
-
-// ErrRedisSubscriptionUnsupported means CPA rejected SUBSCRIBE for the channel,
-// either because the CPA build predates pub/sub or the channel is unknown. It is
-// a definitive answer, not a transient transport failure.
-var ErrRedisSubscriptionUnsupported = errors.New("redis subscription unsupported by CPA")
 
 // RedisSubscription is one SUBSCRIBE session. Subscribed is called once CPA has
 // confirmed the subscription; Message is called synchronously for each pub/sub
@@ -212,9 +206,6 @@ func (c *RedisQueueClient) openSubscriptionConnection(ctx context.Context, chann
 		return fail(fmt.Errorf("read redis subscribe response: %w", connectionContextError(ctx, err)))
 	}
 	if subscribeResponse.err != "" {
-		if isRedisSubscribeUnsupported(subscribeResponse.err) {
-			return fail(fmt.Errorf("%w: channel %q: %s", ErrRedisSubscriptionUnsupported, channel, subscribeResponse.err))
-		}
 		return fail(fmt.Errorf("redis subscribe %q failed: %s", channel, subscribeResponse.err))
 	}
 	kind, confirmedChannel, ok := redisPubSubFrame(subscribeResponse)
@@ -254,9 +245,4 @@ func redisPubSubFrame(value respValue) (string, string, bool) {
 	default:
 		return kind, "", true
 	}
-}
-
-func isRedisSubscribeUnsupported(message string) bool {
-	lower := strings.ToLower(message)
-	return strings.Contains(lower, "unknown command") || strings.Contains(lower, "unsupported channel")
 }

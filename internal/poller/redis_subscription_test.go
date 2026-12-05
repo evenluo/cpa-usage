@@ -33,6 +33,12 @@ func (s *scriptedSubscriber) Subscribe(ctx context.Context, subscription cpa.Red
 	return ctx.Err()
 }
 
+func (s *scriptedSubscriber) callCount(channel string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[channel]
+}
+
 type recordingSubscriptionSink struct {
 	mu        sync.Mutex
 	admitErrs []error
@@ -89,7 +95,7 @@ func TestRedisSubscriptionsPersistUsageAndRecordErrorsAcrossReconnects(t *testin
 				func(sub cpa.RedisSubscription) error {
 					sub.Subscribed()
 					sub.Message("e1")
-					return cpa.ErrRedisSubscriptionUnsupported
+					return errors.New("rejected by CPA")
 				},
 			},
 		},
@@ -102,10 +108,6 @@ func TestRedisSubscriptionsPersistUsageAndRecordErrorsAcrossReconnects(t *testin
 		sleepMu.Lock()
 		sleeps = append(sleeps, d)
 		sleepMu.Unlock()
-		if d == redisSubscriptionUnsupportedBackoff {
-			<-ctx.Done()
-			return false
-		}
 		return ctx.Err() == nil
 	}
 	done := make(chan struct{})
@@ -124,7 +126,7 @@ func TestRedisSubscriptionsPersistUsageAndRecordErrorsAcrossReconnects(t *testin
 		gotErrors := len(sink.errors)
 		sink.mu.Unlock()
 		status := runner.Status()
-		if persisted == 3 && gotErrors == 1 && status.Errors == SubscriptionStateUnsupported && status.Usage == SubscriptionStateSubscribed {
+		if persisted == 3 && gotErrors == 1 && status.Errors == SubscriptionStateSubscribed && subscriber.callCount(cpa.ManagementErrorsChannel) >= 2 && status.Usage == SubscriptionStateSubscribed {
 			break
 		}
 		select {
