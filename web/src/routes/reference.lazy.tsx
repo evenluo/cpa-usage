@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  hasServiceTierRates,
+  hasStoredServiceTierRates,
   KEY_ALIAS_SCOPES,
   SERVICE_TIER_RATE_FIELDS,
   SERVICE_TIERS,
@@ -246,7 +246,7 @@ export function ReferencePage() {
               models.map((model) => {
                 const draft = getDraft(model)
                 const configured = pricingMap.has(model)
-                const showTierRates = tierRatesOpen[model] ?? hasServiceTierRates(draft)
+                const showTierRates = tierRatesOpen[model] ?? hasStoredServiceTierRates(pricingMap.get(model))
                 return (
                   <div key={model} className="space-y-3 rounded-lg border border-border p-3">
                     <div className="grid items-end gap-3 md:grid-cols-[1fr_repeat(5,104px)_auto]">
@@ -305,7 +305,7 @@ export function ReferencePage() {
                                     label={`${tier.label} ${field.label.toLowerCase()}`}
                                     value={draft[key]}
                                     placeholder={field.placeholder}
-                                    title={`Optional ${tier.label} rate. Empty keeps the standard ${field.label.toLowerCase()} rate.`}
+                                    title={field.title(tier.label)}
                                     onChange={(value) => updateDraft(model, key, value)}
                                   />
                                 )

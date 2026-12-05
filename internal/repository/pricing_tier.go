@@ -107,15 +107,6 @@ func firstPrice(price *float64, fallback float64) float64 {
 	return fallback
 }
 
-// pricingTierRateSQL selects the column for a rate kind at the row's tier,
-// falling back to standardSQL when the tier rate is unset.
-func pricingTierRateSQL(tierExpr string, kind string, standardSQL string) string {
-	return `(CASE ` + tierExpr + `
-		WHEN 'priority' THEN COALESCE(model_price_settings.priority_` + kind + `_price_per1_m, ` + standardSQL + `)
-		WHEN 'flex' THEN COALESCE(model_price_settings.flex_` + kind + `_price_per1_m, ` + standardSQL + `)
-		ELSE ` + standardSQL + ` END)`
-}
-
 type pricingTierRateSQLs struct {
 	prompt       string
 	completion   string
@@ -124,14 +115,32 @@ type pricingTierRateSQLs struct {
 	cacheWrite1h string
 }
 
-func pricingTierRateSQLFor(tierExpr string) pricingTierRateSQLs {
-	prompt := pricingTierRateSQL(tierExpr, "prompt", "model_price_settings.prompt_price_per1_m")
-	cacheWrite := pricingTierRateSQL(tierExpr, "cache_write", "COALESCE(model_price_settings.cache_write_price_per1_m, "+prompt+")")
+// pricingTierRateSQLForTier renders the rate columns of one fixed tier with
+// the same fallbacks as resolvePricingTierRates. It contains no tier
+// expression, so callers branch on the tier once per row.
+func pricingTierRateSQLForTier(tier string) pricingTierRateSQLs {
+	withTierRate := func(kind string, standardSQL string) string {
+		if tier == PricingTierStandard {
+			return standardSQL
+		}
+		return "COALESCE(model_price_settings." + tier + "_" + kind + "_price_per1_m, " + standardSQL + ")"
+	}
+	prompt := withTierRate("prompt", "model_price_settings.prompt_price_per1_m")
+	cacheWrite := withTierRate("cache_write", "COALESCE(model_price_settings.cache_write_price_per1_m, "+prompt+")")
 	return pricingTierRateSQLs{
 		prompt:       prompt,
-		completion:   pricingTierRateSQL(tierExpr, "completion", "model_price_settings.completion_price_per1_m"),
-		cache:        pricingTierRateSQL(tierExpr, "cache", "model_price_settings.cache_price_per1_m"),
+		completion:   withTierRate("completion", "model_price_settings.completion_price_per1_m"),
+		cache:        withTierRate("cache", "model_price_settings.cache_price_per1_m"),
 		cacheWrite:   cacheWrite,
 		cacheWrite1h: "COALESCE(model_price_settings.cache_write_1h_price_per1_m, " + cacheWrite + ")",
 	}
+}
+
+// pricingTierCaseSQL evaluates tierExpr once and renders render(rates) for
+// the priority, flex and standard tiers.
+func pricingTierCaseSQL(tierExpr string, render func(pricingTierRateSQLs) string) string {
+	return `(CASE ` + tierExpr + `
+		WHEN 'priority' THEN ` + render(pricingTierRateSQLForTier(PricingTierPriority)) + `
+		WHEN 'flex' THEN ` + render(pricingTierRateSQLForTier(PricingTierFlex)) + `
+		ELSE ` + render(pricingTierRateSQLForTier(PricingTierStandard)) + ` END)`
 }

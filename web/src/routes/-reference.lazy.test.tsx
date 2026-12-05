@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useReferenceDataWorkbench, type UseReferenceDataWorkbenchResult } from "@/features/reference-data/use-reference-data-workbench"
+import type { PricingEntry } from "@/types/api"
 import { ReferencePage } from "./reference.lazy"
 
 const emptyTierDrafts = { priorityPrompt: "", priorityCompletion: "", priorityCache: "", priorityCacheWrite: "", flexPrompt: "", flexCompletion: "", flexCache: "", flexCacheWrite: "" }
@@ -200,11 +201,18 @@ describe("ReferencePage service tier rates", () => {
     expect(updateDraft).toHaveBeenCalledWith("gpt-5", "flexCompletion", "5")
   })
 
-  it("opens tier inputs when a tier rate is already configured", () => {
+  it("opens tier inputs when a tier rate is stored and keeps them open while the draft is cleared", () => {
+    const stored: PricingEntry = {
+      model: "gpt-5", prompt_price_per_1m: 1, completion_price_per_1m: 2, cache_price_per_1m: 0.1,
+      cache_write_price_per_1m: null, cache_write_1h_price_per_1m: null,
+      priority: { prompt_price_per_1m: 2, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
+      flex: null,
+    }
     vi.mocked(useReferenceDataWorkbench).mockReturnValue(workbenchResult({
-      getDraft: vi.fn(() => ({ prompt: "1", completion: "2", cache: "0.1", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts, priorityPrompt: "2" })),
+      pricingMap: new Map([["gpt-5", stored]]),
+      getDraft: vi.fn(() => ({ prompt: "1", completion: "2", cache: "0.1", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })),
     }))
     render(<ReferencePage />)
-    expect(screen.getByLabelText("Priority prompt")).toHaveValue(2)
+    expect(screen.getByLabelText("Priority prompt")).toHaveValue(null)
   })
 })

@@ -39,15 +39,29 @@ export const SERVICE_TIERS: Array<{ value: ServiceTierName; label: string; descr
 
 type ServiceTierDraftField = `${ServiceTierName}${"Prompt" | "Completion" | "Cache" | "CacheWrite"}`
 
-export const SERVICE_TIER_RATE_FIELDS: Array<{ suffix: "Prompt" | "Completion" | "Cache" | "CacheWrite"; label: string; placeholder: string }> = [
-  { suffix: "Prompt", label: "Prompt", placeholder: "= Prompt" },
-  { suffix: "Completion", label: "Completion", placeholder: "= Completion" },
-  { suffix: "Cache", label: "Cache", placeholder: "= Cache" },
-  { suffix: "CacheWrite", label: "Cache write", placeholder: "= Cache write" },
+export const SERVICE_TIER_RATE_FIELDS: Array<{
+  suffix: "Prompt" | "Completion" | "Cache" | "CacheWrite"
+  label: string
+  placeholder: string
+  title: (tier: string) => string
+}> = [
+  { suffix: "Prompt", label: "Prompt", placeholder: "= Prompt", title: (tier) => `Optional ${tier} prompt rate. Empty keeps the standard prompt rate.` },
+  { suffix: "Completion", label: "Completion", placeholder: "= Completion", title: (tier) => `Optional ${tier} completion rate. Empty keeps the standard completion rate.` },
+  { suffix: "Cache", label: "Cache", placeholder: "= Cache", title: (tier) => `Optional ${tier} cache-read rate. Empty keeps the standard cache rate.` },
+  {
+    suffix: "CacheWrite",
+    label: "Cache write",
+    placeholder: "= Cache write",
+    title: (tier) => `Optional ${tier} cache-write rate. Empty keeps the standard Cache write rate, or the ${tier} prompt rate when that is empty too. 1h writes always use the Cache write 1h rate when set.`,
+  },
 ]
 
 export function serviceTierDraftField(tier: ServiceTierName, suffix: (typeof SERVICE_TIER_RATE_FIELDS)[number]["suffix"]): ServiceTierDraftField {
   return `${tier}${suffix}`
+}
+
+export function hasStoredServiceTierRates(entry: PricingEntry | undefined): boolean {
+  return [entry?.priority, entry?.flex].some((prices) => prices != null && Object.values(prices).some((price) => price != null))
 }
 
 export function hasServiceTierRates(draft: CostRateDraft): boolean {

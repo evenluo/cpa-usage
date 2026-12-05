@@ -14,52 +14,53 @@ import (
 // their configured rate (unset rates add zero), and the 1h-TTL subset from the
 // cache-write rate to the 1h rate.
 func analyticsCostSQLExpression(tierExpr string, promptTokens string, outputTokens string, cachedTokens string, cacheWriteTokens string, cacheWrite1hTokens string) string {
-	rates := pricingTierRateSQLFor(tierExpr)
 	return `CASE
 		WHEN model_price_settings.id IS NULL THEN 0
-		ELSE
+		ELSE ` + pricingTierCaseSQL(tierExpr, func(rates pricingTierRateSQLs) string {
+		return `(
 			(` + promptTokens + ` / 1000000.0) * ` + rates.prompt + ` +
 			(` + outputTokens + ` / 1000000.0) * ` + rates.completion + ` +
 			(` + cachedTokens + ` / 1000000.0) * ` + rates.cache + ` +
 			(` + cacheWriteTokens + ` / 1000000.0) * (` + rates.cacheWrite + ` - ` + rates.prompt + `) +
-			(` + cacheWrite1hTokens + ` / 1000000.0) * (` + rates.cacheWrite1h + ` - ` + rates.cacheWrite + `)
+			(` + cacheWrite1hTokens + ` / 1000000.0) * (` + rates.cacheWrite1h + ` - ` + rates.cacheWrite + `))`
+	}) + `
 	END`
 }
 
+// analyticsCacheSavingsSQLExpressionFor estimates savings at the row's tier
+// prompt and cache rates.
 func analyticsCacheSavingsSQLExpressionFor(tierExpr string, cachedColumn string) string {
 	cachedTokens := analyticsPositiveTokenSQLExpression(cachedColumn)
-	rates := pricingTierRateSQLFor(tierExpr)
 	return `CASE
-		WHEN ` + cachedTokens + ` > 0
-			AND model_price_settings.id IS NOT NULL
-			AND ` + rates.prompt + ` >= ` + rates.cache + `
-		THEN (` + cachedTokens + ` / 1000000.0) * (` + rates.prompt + ` - ` + rates.cache + `)
+		WHEN ` + cachedTokens + ` > 0 AND model_price_settings.id IS NOT NULL
+		THEN ` + pricingTierCaseSQL(tierExpr, func(rates pricingTierRateSQLs) string {
+		return `(CASE WHEN ` + rates.prompt + ` >= ` + rates.cache + `
+			THEN (` + cachedTokens + ` / 1000000.0) * (` + rates.prompt + ` - ` + rates.cache + `)
+			ELSE 0 END)`
+	}) + `
 		ELSE 0
 	END`
 }
 
 func analyticsCacheSavingsEligibleSQLExpressionFor(tierExpr string, cachedColumn string, countExpression string) string {
 	cachedTokens := analyticsPositiveTokenSQLExpression(cachedColumn)
-	rates := pricingTierRateSQLFor(tierExpr)
 	return `CASE
-		WHEN ` + cachedTokens + ` > 0
-			AND model_price_settings.id IS NOT NULL
-			AND ` + rates.prompt + ` >= ` + rates.cache + `
-		THEN ` + countExpression + `
+		WHEN ` + cachedTokens + ` > 0 AND model_price_settings.id IS NOT NULL
+		THEN ` + pricingTierCaseSQL(tierExpr, func(rates pricingTierRateSQLs) string {
+		return `(CASE WHEN ` + rates.prompt + ` >= ` + rates.cache + ` THEN ` + countExpression + ` ELSE 0 END)`
+	}) + `
 		ELSE 0
 	END`
 }
 
 func analyticsCacheSavingsIneligibleSQLExpressionFor(tierExpr string, cachedColumn string, countExpression string) string {
 	cachedTokens := analyticsPositiveTokenSQLExpression(cachedColumn)
-	rates := pricingTierRateSQLFor(tierExpr)
 	return `CASE
+		WHEN ` + cachedTokens + ` > 0 AND model_price_settings.id IS NULL THEN ` + countExpression + `
 		WHEN ` + cachedTokens + ` > 0
-			AND (
-				model_price_settings.id IS NULL
-				OR ` + rates.prompt + ` < ` + rates.cache + `
-			)
-		THEN ` + countExpression + `
+		THEN ` + pricingTierCaseSQL(tierExpr, func(rates pricingTierRateSQLs) string {
+		return `(CASE WHEN ` + rates.prompt + ` < ` + rates.cache + ` THEN ` + countExpression + ` ELSE 0 END)`
+	}) + `
 		ELSE 0
 	END`
 }
