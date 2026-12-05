@@ -56,7 +56,7 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: repository.NewUsageIdentityReader(db)})
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil))
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK {
 		t.Fatalf("expected identity API 200, got %d: %s", response.Code, body)

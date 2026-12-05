@@ -73,40 +73,6 @@ func pricingTierSQLExpression(table string) string {
 		ELSE '' END)`
 }
 
-// pricingTierRates resolves the per-1M rates an attempt at tier uses.
-type pricingTierRates struct {
-	prompt       float64
-	completion   float64
-	cache        float64
-	cacheWrite   float64
-	cacheWrite1h float64
-}
-
-func resolvePricingTierRates(pricing entities.ModelPriceSetting, tier string) pricingTierRates {
-	var tierPrompt, tierCompletion, tierCache, tierCacheWrite *float64
-	switch tier {
-	case PricingTierPriority:
-		tierPrompt, tierCompletion, tierCache, tierCacheWrite = pricing.PriorityPromptPricePer1M, pricing.PriorityCompletionPricePer1M, pricing.PriorityCachePricePer1M, pricing.PriorityCacheWritePricePer1M
-	case PricingTierFlex:
-		tierPrompt, tierCompletion, tierCache, tierCacheWrite = pricing.FlexPromptPricePer1M, pricing.FlexCompletionPricePer1M, pricing.FlexCachePricePer1M, pricing.FlexCacheWritePricePer1M
-	}
-	rates := pricingTierRates{
-		prompt:     firstPrice(tierPrompt, pricing.PromptPricePer1M),
-		completion: firstPrice(tierCompletion, pricing.CompletionPricePer1M),
-		cache:      firstPrice(tierCache, pricing.CachePricePer1M),
-	}
-	rates.cacheWrite = firstPrice(tierCacheWrite, firstPrice(pricing.CacheWritePricePer1M, rates.prompt))
-	rates.cacheWrite1h = firstPrice(pricing.CacheWrite1hPricePer1M, rates.cacheWrite)
-	return rates
-}
-
-func firstPrice(price *float64, fallback float64) float64 {
-	if price != nil {
-		return *price
-	}
-	return fallback
-}
-
 type pricingTierRateSQLs struct {
 	prompt       string
 	completion   string

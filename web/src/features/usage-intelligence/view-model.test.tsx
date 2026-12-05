@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
-import analyticsSummaryFixture from "@/test/contracts/analytics_summary.json"
+import analyticsDashboardFixture from "@/test/contracts/analytics_dashboard.json"
 import type { AnalyticsCoreResponse, HeatmapData, KeyAliasBreakdown, TrendPoint } from "@/types/api"
 import {
   buildUsageDashboardViewModel,
@@ -216,8 +216,8 @@ describe("Usage Intelligence view model", () => {
     expect(viewModel.fixedHeatmap).toBeUndefined()
   })
 
-  it("accepts the shared analytics summary HTTP contract fixture", () => {
-    const analytics = analyticsSummaryFixture as AnalyticsCoreResponse & { heatmap?: HeatmapData }
+  it("accepts the shared analytics dashboard HTTP contract fixture", () => {
+    const analytics = analyticsDashboardFixture as AnalyticsCoreResponse & { heatmap?: HeatmapData }
 
     const viewModel = buildUsageDashboardViewModel({
       analytics,
@@ -250,7 +250,7 @@ describe("Usage Intelligence view model", () => {
   })
 
   it("hides the semantically incomplete cache insight without hiding other insights", () => {
-    const analytics = structuredClone(analyticsSummaryFixture) as AnalyticsCoreResponse
+    const analytics = structuredClone(analyticsDashboardFixture) as AnalyticsCoreResponse
     analytics.insights = [
       {
         type: "cache_efficiency",

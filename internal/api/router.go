@@ -50,16 +50,14 @@ type SyncRunner interface {
 }
 
 type QuotaProvider interface {
-	Check(context.Context, quota.CheckRequest) (quota.CheckResponse, error)
 	GetQuotaObservations(context.Context, quota.ObservationsRequest) (quota.ObservationsResponse, error)
 	Refresh(context.Context, quota.RefreshRequest) (quota.RefreshResponse, error)
 	GetRefreshTask(context.Context, string) (quota.RefreshTaskResponse, error)
 }
 
-// UsageProvider 是 Usage Overview、Request Evidence 与 Analysis 读模型的 HTTP 层入口 seam；
+// UsageProvider 是 Request Health、Request Evidence 与诊断读模型的 HTTP 层入口 seam；
 // 实现由 repository 的 UsageReader 提供，衍生指标（如 Output TPS）在读模型内计算。
 type UsageProvider interface {
-	GetUsageOverview(context.Context, repodto.UsageOverviewFilter) (*repodto.UsageOverviewRecord, error)
 	GetRequestHealth(context.Context, repodto.UsageOverviewFilter) (*repodto.UsageOverviewHealthRecord, error)
 	ListUsageEvents(context.Context, repodto.UsageEventListFilter) (*repodto.UsageEventsPageRecord, error)
 	GetUsageFailureDistribution(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageFailureDistributionRecord, error)
@@ -67,8 +65,6 @@ type UsageProvider interface {
 	GetUsageModelMappingsSummary(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageModelMappingSummaryRecord, error)
 	GetUsageAttemptPerformance(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageAttemptPerformanceRecord, error)
 	ListUsagePerformanceProviders(context.Context, repodto.UsageTimeScope) (*repodto.UsagePerformanceProviderOptionsRecord, error)
-	ListUsageEventFilterOptions(context.Context, repodto.UsageTimeScope) (*repodto.UsageEventFilterOptionsRecord, error)
-	GetUsageAnalysis(context.Context, repodto.UsageTimeScope) ([]repodto.UsageAnalysisAPIStatRecord, []repodto.UsageAnalysisModelStatRecord, error)
 }
 
 // RollupBackfillStatusProvider 是 status 读模型的 HTTP 层入口 seam；
@@ -130,8 +126,7 @@ func NewRouter(
 	protected.Use(authHandler.middleware())
 	registerStatusRoutes(protected, statusProvider, optionalProviders.RollupBackfill, optionalProviders.Ingestion)
 	registerSyncRoutes(protected, statusProvider, &syncLimiter{window: manualSyncRateLimitWindow})
-	registerUsageOverviewRoute(protected, usageProvider)
-	registerUsageAnalysisRoute(protected, usageProvider)
+	registerRequestHealthRoute(protected, usageProvider)
 	registerAnalyticsRoutes(protected, optionalProviders.Analytics)
 	registerUsageEventsRoute(protected, usageProvider, optionalProviders.UsageIdentity, optionalProviders.KeyAlias)
 	registerUsageFailuresRoute(protected, usageProvider, optionalProviders.UsageIdentity)

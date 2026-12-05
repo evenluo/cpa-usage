@@ -26,17 +26,6 @@ type usageEventsResponse struct {
 	TotalPages int                 `json:"total_pages"`
 }
 
-type usageSourceFilterOption struct {
-	Value       string `json:"value"`
-	Label       string `json:"label"`
-	DisplayName string `json:"displayName"`
-}
-
-type usageEventFilterOptionsResponse struct {
-	Models  []string                  `json:"models"`
-	Sources []usageSourceFilterOption `json:"sources"`
-}
-
 type usageEventPayload struct {
 	ID              uint                     `json:"id,omitempty"`
 	Timestamp       string                   `json:"timestamp"`
@@ -144,29 +133,6 @@ func registerUsageEventsRoute(
 	usageIdentityProvider UsageIdentityProvider,
 	keyAliasProvider service.KeyAliasProvider,
 ) {
-	router.GET("/usage/events/filters/models", func(c *gin.Context) {
-		filter, err := parseUsageTimeFilterQuery(c.Request, time.Now().UTC())
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		models, err := loadUsageEventModelFilterOptions(c, usageProvider, filter.repositoryScope())
-		if err != nil {
-			writeInternalError(c, "list usage event model filter options failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"models": models})
-	})
-
-	router.GET("/usage/events/filters/sources", func(c *gin.Context) {
-		sources, err := loadUsageEventSourceFilterOptions(c, usageIdentityProvider)
-		if err != nil {
-			writeInternalError(c, "list usage event source filter options failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"sources": sources})
-	})
-
 	router.GET("/usage/events", func(c *gin.Context) {
 		filter, err := parseUsageEventListFilterQuery(c.Request, time.Now().UTC())
 		if err != nil {
@@ -543,64 +509,5 @@ func usageEventPublicSource(row repodto.UsageEventRecord, identity resolvedUsage
 		return strings.TrimSpace(row.Source), isDelete
 	default:
 		return strings.TrimSpace(row.Provider), isDelete
-	}
-}
-
-func loadUsageEventModelFilterOptions(c *gin.Context, usageProvider UsageProvider, scope repodto.UsageTimeScope) ([]string, error) {
-	if usageProvider == nil {
-		return []string{}, nil
-	}
-	options, err := usageProvider.ListUsageEventFilterOptions(c.Request.Context(), scope)
-	if err != nil {
-		return nil, err
-	}
-	return options.Models, nil
-}
-
-func loadUsageEventSourceFilterOptions(c *gin.Context, usageIdentityProvider UsageIdentityProvider) ([]usageSourceFilterOption, error) {
-	identities, err := loadUsageResolutionData(c, usageIdentityProvider)
-	if err != nil {
-		return nil, err
-	}
-	return buildUsageSourceFilterOptions(identities), nil
-}
-
-// Source 筛选项从活跃身份生成，避免把 usage_events.source 当成可选项暴露给页面。
-func buildUsageSourceFilterOptions(identities []entities.UsageIdentity) []usageSourceFilterOption {
-	if len(identities) == 0 {
-		return []usageSourceFilterOption{}
-	}
-	options := make([]usageSourceFilterOption, 0, len(identities))
-	seen := make(map[string]struct{}, len(identities))
-	for _, identity := range identities {
-		// Source 下拉只展示活跃且有流量的身份，避免已删除身份继续出现在筛选项里。
-		if identity.IsDeleted || identity.TotalRequests == 0 {
-			continue
-		}
-		option, ok := usageSourceFilterOptionFromIdentity(identity)
-		if !ok {
-			continue
-		}
-		if _, exists := seen[option.Value]; exists {
-			continue
-		}
-		seen[option.Value] = struct{}{}
-		options = append(options, option)
-	}
-	return options
-}
-
-func usageSourceFilterOptionFromIdentity(identity entities.UsageIdentity) (usageSourceFilterOption, bool) {
-	switch identity.AuthType {
-	case entities.UsageIdentityAuthTypeAuthFile, entities.UsageIdentityAuthTypeAIProvider:
-		value := strings.TrimSpace(identity.Identity)
-		if value == "" {
-			return usageSourceFilterOption{}, false
-		}
-		label := strings.TrimSpace(identity.Name)
-		displayName := identity.DisplayName()
-		return usageSourceFilterOption{Value: value, Label: label, DisplayName: displayName}, true
-	default:
-		return usageSourceFilterOption{}, false
 	}
 }

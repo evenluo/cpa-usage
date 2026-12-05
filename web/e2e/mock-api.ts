@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import analyticsSummary from "../src/test/contracts/analytics_summary.json" with { type: "json" }
+import analyticsDashboard from "../src/test/contracts/analytics_dashboard.json" with { type: "json" }
 import apiKeyAliasTargets from "../src/test/contracts/api_key_alias_targets_page.json" with { type: "json" }
 import usageFailureDistribution from "../src/test/contracts/usage_failure_distribution.json" with { type: "json" }
 import usageIdentities from "../src/test/contracts/usage_identities_page.json" with { type: "json" }
@@ -8,7 +8,7 @@ import usageModelMappings from "../src/test/contracts/usage_model_mappings.json"
 export const usagePerformanceProviders = {
   window_start: usageModelMappings.window_start,
   window_end: usageModelMappings.window_end,
-  provider_options: analyticsSummary.provider_options,
+  provider_options: analyticsDashboard.provider_options,
 }
 
 export const usageModelMappingsSummary = {
@@ -314,11 +314,11 @@ const modelSupportPayload = {
   limits: { max_accounts: 12, max_concurrency: 4, timeout_seconds: 15, max_upstream_requests: 36 },
 }
 
-const dashboardAnalyticsSummary = {
-  ...analyticsSummary,
+const dashboardAnalyticsFixture = {
+  ...analyticsDashboard,
   trend: [
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-11",
       bucket_start: "2026-05-11T00:00:00Z",
       bucket_end: "2026-05-12T00:00:00Z",
@@ -331,7 +331,7 @@ const dashboardAnalyticsSummary = {
       request_count: 1,
     },
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-12",
       bucket_start: "2026-05-12T00:00:00Z",
       bucket_end: "2026-05-13T00:00:00Z",
@@ -345,7 +345,7 @@ const dashboardAnalyticsSummary = {
       request_count: 1,
     },
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-13",
       bucket_start: "2026-05-13T00:00:00Z",
       bucket_end: "2026-05-14T00:00:00Z",
@@ -361,7 +361,7 @@ const dashboardAnalyticsSummary = {
   ],
 }
 
-export const { comparison: _comparison, heatmap, previous_range_start: _previousRangeStart, previous_range_end: _previousRangeEnd, ...dashboardAnalyticsCore } = dashboardAnalyticsSummary
+export const { heatmap, ...dashboardAnalyticsCore } = dashboardAnalyticsFixture
 
 export interface RecordedAPIRequest {
   path: string
@@ -402,10 +402,6 @@ export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
       await route.fulfill({ json: statusPayload })
       return
     }
-    if (path === "/analytics/summary") {
-      await route.fulfill({ json: dashboardAnalyticsSummary })
-      return
-    }
     if (path === "/analytics/core") {
       if (options.analyticsCore) {
         await route.fulfill({ json: options.analyticsCore(url) })
@@ -416,10 +412,6 @@ export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
     }
     if (path === "/analytics/heatmap") {
       await route.fulfill({ json: options.analyticsHeatmap ? options.analyticsHeatmap(url) : { ...dashboardAnalyticsCore, heatmap } })
-      return
-    }
-    if (path === "/usage/overview") {
-      await route.fulfill({ json: usageOverviewPayload })
       return
     }
     if (path === "/usage/request-health") {
