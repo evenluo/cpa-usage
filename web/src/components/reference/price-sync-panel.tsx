@@ -8,7 +8,9 @@ import {
   describePriceSyncChanges,
   isPriceSyncApplicable,
   PRICE_SYNC_SOURCES,
+  priceSyncSelectionState,
   selectedPriceSyncEntries,
+  setPriceSyncRowsSelected,
 } from "@/features/reference-data/price-sync"
 import { useApplyPriceSync, usePriceSyncPreview, usePricing } from "@/hooks/usePricing"
 import type { PriceSyncModel, PriceSyncPreview, PriceSyncSource } from "@/types/api"
@@ -99,6 +101,12 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
   const counts = preview ? countPriceSyncStatuses(preview.models) : null
   const notFound = preview?.models.filter((row) => row.status === "not_found").map((row) => row.model) ?? []
   const selectedCount = preview ? selectedPriceSyncEntries(preview.models, selected).length : 0
+  const applicableNew = applicable.filter((row) => row.status === "new").length
+  const applicableChanged = applicable.length - applicableNew
+  const selectionState = preview ? priceSyncSelectionState(preview.models, selected) : "none"
+  const selectRows = (checked: boolean, status?: "new" | "changed") => {
+    if (preview) setSelected((current) => setPriceSyncRowsSelected(preview.models, current, checked, status))
+  }
 
   return (
     <div className="space-y-3">
@@ -147,6 +155,31 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
           {applicable.length === 0 ? (
             <p className="text-sm text-muted-foreground">Stored cost rates already match the catalog.</p>
           ) : (
+            <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-2 py-1.5 text-xs">
+              <label className="flex items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  ref={(node) => {
+                    if (node) node.indeterminate = selectionState === "some"
+                  }}
+                  checked={selectionState === "all"}
+                  onChange={() => selectRows(selectionState !== "all")}
+                  aria-label="Select all catalog rows"
+                />
+                Select all ({applicable.length})
+              </label>
+              {applicableNew > 0 ? (
+                <button type="button" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => selectRows(true, "new")}>
+                  + All new ({applicableNew})
+                </button>
+              ) : null}
+              {applicableChanged > 0 ? (
+                <button type="button" className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => selectRows(true, "changed")}>
+                  + All changed ({applicableChanged})
+                </button>
+              ) : null}
+            </div>
             <ul className="space-y-2">
               {applicable.map((row) => {
                 const badge = STATUS_BADGES[row.status]
@@ -182,6 +215,7 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
                 )
               })}
             </ul>
+            </>
           )}
           {notFound.length > 0 ? (
             <p className="text-[11px] text-muted-foreground">Not in catalog (set manually): {notFound.join(", ")}</p>

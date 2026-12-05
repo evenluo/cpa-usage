@@ -5,7 +5,9 @@ import {
   defaultPriceSyncSelection,
   describePriceSyncChanges,
   priceSyncFieldLabel,
+  priceSyncSelectionState,
   selectedPriceSyncEntries,
+  setPriceSyncRowsSelected,
 } from "./price-sync"
 
 const entry = (overrides: Partial<PricingEntry> = {}): PricingEntry => ({
@@ -48,5 +50,15 @@ describe("price sync preview model", () => {
     expect(priceSyncFieldLabel("flex.cache_price_per_1m")).toBe("Flex cache")
     expect(describePriceSyncChanges(rows[0])).toEqual([{ field: "priority.prompt_price_per_1m", label: "Priority prompt", from: null, to: 2.5 }])
     expect(countPriceSyncStatuses(rows)).toEqual({ new: 1, changed: 1, unchanged: 1, not_found: 1 })
+  })
+
+  it("selects all, or all of one status, among applicable rows only", () => {
+    const all = setPriceSyncRowsSelected(rows, new Set(), true)
+    expect([...all].sort()).toEqual(["gpt-5", "new-model"])
+    expect(priceSyncSelectionState(rows, all)).toBe("all")
+    expect([...setPriceSyncRowsSelected(rows, new Set(["new-model"]), true, "changed")].sort()).toEqual(["gpt-5", "new-model"])
+    expect(priceSyncSelectionState(rows, new Set(["new-model", "same"]))).toBe("some")
+    expect(priceSyncSelectionState(rows, new Set(["same", "missing"]))).toBe("none")
+    expect([...setPriceSyncRowsSelected(rows, all, false)]).toEqual([])
   })
 })
