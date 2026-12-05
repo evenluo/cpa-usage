@@ -103,6 +103,19 @@ AUTH_SESSION_SECRET=<random-secret-with-at-least-32-characters>
 AUTH_SESSION_COOKIE_DOMAIN=<your-cpa-host>
 ```
 
+### CPA server ID
+
+CPA Usage binds its database to the first CPA server ID (`server.server-id`, CPA v8.1.0+) it observes. If a different ID answers later, usage ingestion and CPA requests pause until an operator chooses on the Operations page, and usage CPA produces during the pause can be lost. See [CPA instance identity guard](docs/design/cpa-instance-identity.md).
+
+CPA keeps its server ID across restarts only when it can persist it into its config file. If that file is read-only (for example a read-only mount or ConfigMap) or is not on persistent storage (for example baked into the image and lost when the container is recreated), CPA generates a new ID on every start, and each CPA restart pauses ingestion. For such deployments, set the ID explicitly in the CPA config:
+
+```yaml
+server:
+  server-id: "<nonzero hyphenated UUID>"
+```
+
+For a CPA Usage database that is already bound, use the bound ID shown on the Operations page so the binding stays valid; otherwise generate one with `uuidgen`. Removing `server.server-id` through the CPA management API, or replacing the whole config without it, also gives CPA a new ID.
+
 ## Verification
 
 Run local checks from the repository root:

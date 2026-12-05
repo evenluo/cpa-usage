@@ -77,6 +77,7 @@ describe("Operations CPA instance guard", () => {
     />)
 
     expect(screen.getByRole("alert")).toHaveTextContent("A different CPA instance is answering")
+    expect(screen.getByRole("alert")).toHaveTextContent("server.server-id: aaaaaaaa-1111")
     fireEvent.click(screen.getByRole("button", { name: "Keep aaaaaaaa and retry" }))
     expect(onConfirm).toHaveBeenLastCalledWith("aaaaaaaa-1111")
 
@@ -89,6 +90,7 @@ describe("Operations CPA instance guard", () => {
   it("offers only keeping the binding when the answering CPA has no identity", () => {
     render(<CPAInstanceMismatchBanner instance={{ state: "mismatch", bound_server_id: "aaaaaaaa-1111" }} isPending={false} onConfirm={vi.fn()} />)
     expect(screen.getByRole("alert")).toHaveTextContent("without server identity")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("server.server-id")
     expect(screen.getByRole("button", { name: "Keep aaaaaaaa and retry" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Switch to/ })).not.toBeInTheDocument()
   })
