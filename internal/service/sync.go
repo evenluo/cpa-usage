@@ -49,10 +49,6 @@ type SyncService struct {
 	now              func() time.Time
 }
 
-func NewSyncService(db *gorm.DB, cfg config.Config) *SyncService {
-	return NewInstanceGuardedSyncService(db, cfg, nil)
-}
-
 // NewInstanceGuardedSyncService builds the sync service whose CPA metadata reads
 // are admitted by guard; a nil guard disables instance verification.
 func NewInstanceGuardedSyncService(db *gorm.DB, cfg config.Config, guard *cpa.InstanceGuard) *SyncService {

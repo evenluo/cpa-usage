@@ -2,25 +2,6 @@ package providerconfig
 
 import "fmt"
 
-func decodeOpenAIApiKeyEntries(value any) ([]OpenAIApiKeyEntry, error) {
-	rawEntries, ok := value.([]any)
-	if !ok {
-		return nil, nil
-	}
-	entries := make([]OpenAIApiKeyEntry, 0, len(rawEntries))
-	for _, rawEntry := range rawEntries {
-		entry, err := decodeOpenAIApiKeyEntry(rawEntry)
-		if err != nil {
-			return nil, err
-		}
-		if entry.APIKey == "" {
-			continue
-		}
-		entries = append(entries, entry)
-	}
-	return entries, nil
-}
-
 func decodeOpenAIApiKeyEntry(raw any) (OpenAIApiKeyEntry, error) {
 	switch value := raw.(type) {
 	case string:

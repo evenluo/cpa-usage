@@ -246,10 +246,3 @@ func inspectStorageVacuum(db *gorm.DB) (dto.StorageVacuumResult, error) {
 	}
 	return result, nil
 }
-
-func Vacuum(db *gorm.DB) error {
-	if db == nil {
-		return fmt.Errorf("database is nil")
-	}
-	return db.Exec("VACUUM").Error
-}

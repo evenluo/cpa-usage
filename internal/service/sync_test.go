@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log"
 	"log/slog"
 	"path/filepath"
 	"strconv"
@@ -21,9 +20,7 @@ import (
 	"cpa-usage/internal/repository"
 	"cpa-usage/internal/repository/dto"
 	servicedto "cpa-usage/internal/service/dto"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 type stubMetadataFetcher struct {
@@ -47,11 +44,6 @@ type trackingMetadataFetcher struct {
 	openAICalls int
 	authErr     error
 	providerErr error
-}
-
-type observingMetadataFetcher struct {
-	db                            *gorm.DB
-	usageEventsBeforeMetadataSync int64
 }
 
 func (s stubMetadataFetcher) FetchAuthFiles(context.Context) (*response.AuthFilesResult, error) {
@@ -129,33 +121,6 @@ func (s *trackingMetadataFetcher) FetchVertexAPIKeys(context.Context) (*response
 func (s *trackingMetadataFetcher) FetchOpenAICompatibility(context.Context) (*response.OpenAICompatibilityResult, error) {
 	s.openAICalls++
 	return openAICompatibilityResult(nil, s.providerErr)
-}
-
-func (s *observingMetadataFetcher) FetchAuthFiles(context.Context) (*response.AuthFilesResult, error) {
-	if err := s.db.Model(&entities.UsageEvent{}).Count(&s.usageEventsBeforeMetadataSync).Error; err != nil {
-		return nil, err
-	}
-	return &response.AuthFilesResult{StatusCode: 200, Payload: authfiles.AuthFilesResponse{}}, nil
-}
-
-func (s *observingMetadataFetcher) FetchGeminiAPIKeys(context.Context) (*response.ProviderKeyConfigResult, error) {
-	return providerKeyConfigResult(nil, nil)
-}
-
-func (s *observingMetadataFetcher) FetchClaudeAPIKeys(context.Context) (*response.ProviderKeyConfigResult, error) {
-	return providerKeyConfigResult(nil, nil)
-}
-
-func (s *observingMetadataFetcher) FetchCodexAPIKeys(context.Context) (*response.ProviderKeyConfigResult, error) {
-	return providerKeyConfigResult(nil, nil)
-}
-
-func (s *observingMetadataFetcher) FetchVertexAPIKeys(context.Context) (*response.ProviderKeyConfigResult, error) {
-	return providerKeyConfigResult(nil, nil)
-}
-
-func (s *observingMetadataFetcher) FetchOpenAICompatibility(context.Context) (*response.OpenAICompatibilityResult, error) {
-	return openAICompatibilityResult(nil, nil)
 }
 
 func (s *trackingMetadataFetcher) providerCalls() int {
@@ -1762,13 +1727,13 @@ func TestPullRedisUsageInboxErrorReturnsFailedResult(t *testing.T) {
 	}
 }
 
-func TestNewSyncServiceBuildsClientFromConfig(t *testing.T) {
+func TestNewInstanceGuardedSyncServiceBuildsClientFromConfig(t *testing.T) {
 	db := openSyncTestDatabase(t)
-	service := NewSyncService(db, config.Config{
+	service := NewInstanceGuardedSyncService(db, config.Config{
 		CPABaseURL:       " https://cpa.example.com ",
 		CPAManagementKey: "secret",
 		RequestTimeout:   5 * time.Second,
-	})
+	}, nil)
 	if service == nil || service.client == nil {
 		t.Fatal("expected sync service client to be initialized")
 	}
@@ -1795,10 +1760,6 @@ func equivalentRedisMessage(apiGroupKey, model string, timestamp time.Time, sour
 
 func int64String(value int64) string {
 	return strconv.FormatInt(value, 10)
-}
-
-func strPtr(value string) *string {
-	return &value
 }
 
 func usageIdentitiesByIdentity(items []entities.UsageIdentity) map[string]entities.UsageIdentity {
@@ -1862,27 +1823,4 @@ func captureSyncDebugLogs(t *testing.T) *bytes.Buffer {
 		slog.SetDefault(previous)
 	})
 	return logs
-}
-
-func openSyncTestDatabaseWithLogs(t *testing.T) (*gorm.DB, *bytes.Buffer) {
-	t.Helper()
-
-	logs := &bytes.Buffer{}
-	gormLogger := gormlogger.New(
-		log.New(logs, "", 0),
-		gormlogger.Config{
-			LogLevel:                  gormlogger.Info,
-			IgnoreRecordNotFoundError: false,
-			Colorful:                  false,
-		},
-	)
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sync.db")), &gorm.Config{Logger: gormLogger})
-	if err != nil {
-		t.Fatalf("gorm.Open returned error: %v", err)
-	}
-	closeTestDatabase(t, db)
-	if err := db.AutoMigrate(entities.All()...); err != nil {
-		t.Fatalf("AutoMigrate returned error: %v", err)
-	}
-	return db, logs
 }

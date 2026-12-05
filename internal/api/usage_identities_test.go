@@ -51,7 +51,6 @@ type keyAliasStub struct {
 	setID          uint
 	setAlias       string
 	clearID        uint
-	getID          uint
 	setAPIKeyID    string
 	setAPIKeyAlias string
 	clearAPIKeyID  string

@@ -42,11 +42,11 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
-	syncService := service.NewSyncService(db, config.Config{
+	syncService := service.NewInstanceGuardedSyncService(db, config.Config{
 		CPABaseURL:       cpaServer.URL,
 		CPAManagementKey: "management-secret",
 		RequestTimeout:   2 * time.Second,
-	})
+	}, nil)
 	if err := syncService.SyncMetadata(context.Background()); err != nil {
 		t.Fatalf("sync v8 metadata: %v", err)
 	}

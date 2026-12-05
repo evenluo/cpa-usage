@@ -460,12 +460,3 @@ func captureRepositoryLogs(t *testing.T) *bytes.Buffer {
 	})
 	return &logs
 }
-
-func repositorySQLiteIndexExists(t *testing.T, db *gorm.DB, indexName string) bool {
-	t.Helper()
-	var count int64
-	if err := db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?", indexName).Scan(&count).Error; err != nil {
-		t.Fatalf("check sqlite index %s: %v", indexName, err)
-	}
-	return count == 1
-}
