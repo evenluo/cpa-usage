@@ -70,7 +70,6 @@ export function hasServiceTierRates(draft: CostRateDraft): boolean {
   )
 }
 
-export type CostRateDrafts = Record<string, CostRateDraft>
 export type KeyAliasScope = "api-key" | "account"
 export type KeyAliasMutationCommand =
   | { valid: true; scope: "api-key"; id: string; alias: string }
@@ -81,9 +80,14 @@ export type CostRateSaveCommand =
   | { valid: false; reason: "missing" | "invalid" }
 
 export const KEY_ALIAS_SCOPES: Array<{ value: KeyAliasScope; label: string; description: string }> = [
-  { value: "api-key", label: "API Keys", description: "Labels for API keys" },
-  { value: "account", label: "Accounts", description: "Labels for accounts" },
+  { value: "api-key", label: "Client keys", description: "API keys your apps and tools send to CPA. Name them after who or what uses them." },
+  { value: "account", label: "Upstream accounts", description: "OAuth logins and provider keys that CPA routes requests to." },
 ]
+
+export type KeyAliasFilter = "all" | "unnamed"
+
+/** What committing the inline alias editor does: empty text removes a stored alias. */
+export type KeyAliasEditIntent = { kind: "save"; alias: string } | { kind: "clear" } | { kind: "unchanged" }
 
 export interface ReferenceKeyRow {
   id: string
@@ -141,33 +145,35 @@ export function normalizeAccountKeyRows(keys: KeyIdentity[] = []): ReferenceKeyR
   }))
 }
 
-export function filterKeyAliasRows(rows: ReferenceKeyRow[], query: string): ReferenceKeyRow[] {
+export function filterKeyAliasRows(rows: ReferenceKeyRow[], query: string, filter: KeyAliasFilter = "all"): ReferenceKeyRow[] {
+  const scoped = filter === "unnamed" ? rows.filter((row) => !row.alias) : rows
   const q = query.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter((key) =>
+  if (!q) return scoped
+  return scoped.filter((key) =>
     [key.alias, key.displayName, key.name, key.identity, key.provider, key.type, key.auth_type_name]
       .some((value) => value?.toLowerCase().includes(q)),
   )
 }
 
-export function selectKeyAliasRows(
-  scope: KeyAliasScope,
-  apiKeyRows: ReferenceKeyRow[],
-  accountRows: ReferenceKeyRow[],
-): ReferenceKeyRow[] {
-  return scope === "api-key" ? apiKeyRows : accountRows
+export function resolveKeyAliasEdit(row: Pick<ReferenceKeyRow, "alias">, draft: string): KeyAliasEditIntent {
+  const alias = draft.trim()
+  if (alias === row.alias.trim()) return { kind: "unchanged" }
+  if (alias === "") return row.alias ? { kind: "clear" } : { kind: "unchanged" }
+  return { kind: "save", alias }
 }
 
-export function keyAliasScopeDescription(scope: KeyAliasScope): string {
-  return KEY_ALIAS_SCOPES.find((item) => item.value === scope)?.description ?? ""
+/** Counts rows per alias (case-insensitive) so the table can flag aliases shared by several keys. */
+export function countAliasUses(rows: Array<{ alias: string }>): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const key = aliasUseKey(row.alias)
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
 }
 
-export function beginKeyAliasDraft(row: ReferenceKeyRow): { editingId: string; draftAlias: string } {
-  return { editingId: row.id, draftAlias: row.alias }
-}
-
-export function canSaveKeyAlias(alias: string): boolean {
-  return alias.trim() !== ""
+export function aliasUseKey(alias: string): string {
+  return alias.trim().toLowerCase()
 }
 
 export function buildKeyAliasSaveCommand(
@@ -175,7 +181,7 @@ export function buildKeyAliasSaveCommand(
   row: ReferenceKeyRow,
   alias: string,
 ): KeyAliasMutationCommand {
-  if (!canSaveKeyAlias(alias)) {
+  if (alias.trim() === "") {
     return { valid: false, reason: "empty" }
   }
   if (scope === "api-key") {
@@ -216,17 +222,28 @@ export function buildCostRateModels(usedModels: string[] = [], pricing: PricingE
   })
 }
 
+export type CostRateFilter = "all" | "missing"
+
+export function filterCostRateModels(
+  models: string[],
+  pricingMap: Map<string, PricingEntry>,
+  query: string,
+  filter: CostRateFilter,
+): string[] {
+  const q = query.trim().toLowerCase()
+  return models.filter((model) => (filter === "all" || !pricingMap.has(model)) && (!q || model.toLowerCase().includes(q)))
+}
+
+export function isCostRateDraftChanged(draft: CostRateDraft, baseline: CostRateDraft): boolean {
+  return (Object.keys(draft) as Array<keyof CostRateDraft>).some((field) => draft[field].trim() !== baseline[field].trim())
+}
+
 export function countMissingCostRates(models: string[], pricingMap: Map<string, PricingEntry>): number {
   return models.filter((model) => !pricingMap.has(model)).length
 }
 
-export function getCostRateDraft(
-  model: string,
-  pricingMap: Map<string, PricingEntry>,
-  drafts: CostRateDrafts,
-): CostRateDraft {
-  const existing = pricingMap.get(model)
-  return drafts[model] ?? {
+export function costRateDraftFromEntry(existing: PricingEntry | undefined): CostRateDraft {
+  return {
     prompt: existing ? String(existing.prompt_price_per_1m) : "",
     completion: existing ? String(existing.completion_price_per_1m) : "",
     cache: existing ? String(existing.cache_price_per_1m) : "",
@@ -262,19 +279,6 @@ function serviceTierPricesFromDraft(draft: CostRateDraft, tier: ServiceTierName)
     cache_write_price_per_1m: parseOptionalRate(draft[`${tier}CacheWrite`]),
   }
   return Object.values(prices).every((price) => price === null) ? null : prices
-}
-
-export function nextCostRateDrafts(
-  model: string,
-  pricingMap: Map<string, PricingEntry>,
-  drafts: CostRateDrafts,
-  field: keyof CostRateDraft,
-  value: string,
-): CostRateDrafts {
-  return {
-    ...drafts,
-    [model]: { ...getCostRateDraft(model, pricingMap, drafts), [field]: value },
-  }
 }
 
 export function validateCostRateDraft(draft: CostRateDraft): CostRateValidation {
