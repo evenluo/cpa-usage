@@ -1,0 +1,62 @@
+name: CPA contract
+
+# Weekly drift check of the usage queue decoder against the latest CPA
+# (router-for-me/CLIProxyAPI) release. It reads CPA source only: no CPA
+# instance, Redis or credentials are involved.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      cpa_ref:
+        description: CPA tag or commit to check (default: latest release)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  cpa-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Resolve CPA release
+        id: cpa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CPA_REF: ${{ inputs.cpa_ref }}
+        run: |
+          ref="${CPA_REF:-$(gh api repos/router-for-me/CLIProxyAPI/releases/latest --jq .tag_name)}"
+          pinned="$(grep -oE 'pinned to CPA v[0-9]+\.[0-9]+\.[0-9]+' docs/design/cpa-data-contract.md | head -1 | sed 's/pinned to CPA //')"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          {
+            echo "### CPA contract"
+            echo "- Checked CPA: \`$ref\`"
+            echo "- Pinned contract: \`${pinned:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ref" != "$pinned" ]; then
+            echo "::notice::CPA $ref is newer than the pinned contract ${pinned:-unknown}; review the release before bumping the pin."
+          fi
+
+      - name: Fetch CPA source
+        env:
+          CPA_REF: ${{ steps.cpa.outputs.ref }}
+        run: |
+          git init -q "$RUNNER_TEMP/cpa"
+          git -C "$RUNNER_TEMP/cpa" fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPI.git "$CPA_REF"
+          git -C "$RUNNER_TEMP/cpa" checkout -q FETCH_HEAD
+          echo "- Commit: \`$(git -C "$RUNNER_TEMP/cpa" rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pinned fixture and decoder tests
+        run: go test ./internal/cpa/... ./internal/service/...
+
+      - name: Upstream drift check
+        run: CPA_SOURCE_DIR="$RUNNER_TEMP/cpa" go test -tags cpacontract -run TestCPAUpstream -v ./internal/service

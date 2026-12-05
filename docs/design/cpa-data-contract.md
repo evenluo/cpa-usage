@@ -21,6 +21,8 @@ Prepare an explicit verified Accounting v2 image for the independently managed C
 
 SQLite opens/migrates before scheduled backup startup, so scheduled backups cannot supply a pre-migration copy. Transactional migration and its ledger establish forward application/idempotence, not old-binary rollback compatibility or restoration of omitted upstream facts.
 
+The weekly `.github/workflows/cpa-contract.yml` job runs the pinned fixture and decoder tests and a static drift check (`internal/service/cpa_upstream_contract_test.go`, build tag `cpacontract`) against the latest CPA release source. It fails when CPA stops producing a field the decoder reads or changes the Accounting v2 version or quality vocabulary; a newer release with no drift only raises a notice. It does not bump the pin.
+
 The existing `.github/workflows/release.yml` remains the sole production release owner. This implementation neither deploys nor mutates provider/production database state. Any actual deployment must verify exact artifact identity, terminal deployment result, health, and authenticated behavior separately.
 
 ## Usage stream transport
