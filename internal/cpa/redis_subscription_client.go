@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	cpaManagementRedisSubscribeCommand = "SUBSCRIBE"
-	cpaManagementRedisPingCommand      = "PING"
+	cpaManagementRedisSubscribeCommand   = "SUBSCRIBE"
+	cpaManagementRedisPingCommand        = "PING"
+	cpaManagementRedisUnsubscribeCommand = "UNSUBSCRIBE"
 
 	// ManagementUsageChannel is CPA's usage pub/sub channel. Since CPA v7.0.7 a
 	// usage record published to any subscriber is not appended to the LPOP queue.
@@ -60,29 +63,37 @@ func (c *RedisQueueClient) Subscribe(ctx context.Context, subscription RedisSubs
 		return fmt.Errorf("redis queue timeout must be positive")
 	}
 
-	conn, reader, stopCancellation, err := c.openSubscriptionConnection(ctx, channel)
+	conn, reader, err := c.openSubscriptionConnection(ctx, channel)
 	if err != nil {
 		return err
 	}
-	defer stopCancellation()
 	defer conn.Close()
 	if subscription.Subscribed != nil {
 		subscription.Subscribed()
 	}
 
+	session := &redisSubscriptionSession{conn: conn, timeout: c.timeout}
+	// Graceful stop: ask CPA to UNSUBSCRIBE and keep handing over frames CPA
+	// already wrote until it confirms, instead of dropping them with the socket.
+	// CPA still discards records left in its own per-subscriber buffer.
+	stopDrainWatch := context.AfterFunc(ctx, session.beginDrain)
+	defer stopDrainWatch()
+
 	keepaliveDone := make(chan struct{})
 	defer close(keepaliveDone)
-	go c.keepSubscriptionAlive(conn, keepaliveDone)
+	go session.keepAlive(keepaliveDone)
 
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
+		if !session.isDraining() {
+			// A pong arrives at least once per keepalive interval while healthy.
+			_ = conn.SetReadDeadline(time.Now().Add(2*redisSubscriptionKeepaliveInterval + c.timeout))
 		}
-		// A pong arrives at least once per keepalive interval while healthy.
-		_ = conn.SetReadDeadline(time.Now().Add(2*redisSubscriptionKeepaliveInterval + c.timeout))
 		value, err := readRESPValue(reader)
 		if err != nil {
-			return fmt.Errorf("read redis subscription %q: %w", channel, connectionContextError(ctx, err))
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			return fmt.Errorf("read redis subscription %q: %w", channel, err)
 		}
 		if value.err != "" {
 			return fmt.Errorf("redis subscription %q failed: %s", channel, value.err)
@@ -96,6 +107,9 @@ func (c *RedisQueueClient) Subscribe(ctx context.Context, subscription RedisSubs
 			subscription.Message(payload)
 		case "pong":
 		case "unsubscribe":
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			return fmt.Errorf("redis subscription %q: unsubscribed by CPA", channel)
 		default:
 			return fmt.Errorf("redis subscription %q: unexpected %q frame", channel, kind)
@@ -103,32 +117,79 @@ func (c *RedisQueueClient) Subscribe(ctx context.Context, subscription RedisSubs
 	}
 }
 
-func (c *RedisQueueClient) openSubscriptionConnection(ctx context.Context, channel string) (net.Conn, *bufio.Reader, func(), error) {
+// redisSubscriptionSession serializes writes after the handshake: the
+// keepalive PING and the shutdown UNSUBSCRIBE share one connection.
+type redisSubscriptionSession struct {
+	conn     net.Conn
+	timeout  time.Duration
+	writeMu  sync.Mutex
+	draining atomic.Bool
+}
+
+func (s *redisSubscriptionSession) write(parts ...string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_ = s.conn.SetWriteDeadline(time.Now().Add(s.timeout))
+	return writeRESPCommand(s.conn, parts...)
+}
+
+func (s *redisSubscriptionSession) isDraining() bool {
+	return s.draining.Load()
+}
+
+// beginDrain bounds the remaining read by the request timeout. A failed
+// UNSUBSCRIBE write closes the connection so the read loop ends at once.
+func (s *redisSubscriptionSession) beginDrain() {
+	s.draining.Store(true)
+	_ = s.conn.SetReadDeadline(time.Now().Add(s.timeout))
+	if err := s.write(cpaManagementRedisUnsubscribeCommand); err != nil {
+		_ = s.conn.Close()
+	}
+}
+
+func (s *redisSubscriptionSession) keepAlive(done <-chan struct{}) {
+	ticker := time.NewTicker(redisSubscriptionKeepaliveInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if s.isDraining() {
+				return
+			}
+			if err := s.write(cpaManagementRedisPingCommand); err != nil {
+				// The read loop observes the broken connection and ends the session.
+				_ = s.conn.SetReadDeadline(time.Now())
+				return
+			}
+		}
+	}
+}
+
+func (c *RedisQueueClient) openSubscriptionConnection(ctx context.Context, channel string) (net.Conn, *bufio.Reader, error) {
 	if c.address == "" {
-		return nil, nil, nil, fmt.Errorf("redis queue address is required")
+		return nil, nil, fmt.Errorf("redis queue address is required")
 	}
 	if c.managementKey == "" {
-		return nil, nil, nil, fmt.Errorf("redis queue management key is required")
+		return nil, nil, fmt.Errorf("redis queue management key is required")
 	}
 
 	dialCtx, cancelDial := context.WithTimeout(ctx, c.timeout)
 	conn, err := c.dial(dialCtx, cpaManagementRedisNetwork, c.address)
 	cancelDial()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("connect redis subscription: %w", connectionContextError(ctx, err))
+		return nil, nil, fmt.Errorf("connect redis subscription: %w", connectionContextError(ctx, err))
 	}
-	// The subscription outlives any single request: only the caller's lifetime
-	// context interrupts it, while the handshake has its own bounded deadline.
-	// Cancellation closes the connection instead of moving its deadline, so a
-	// later read-deadline refresh in the stream loop cannot undo it.
-	stopContextWatch := context.AfterFunc(ctx, func() {
+	// Cancellation during the handshake closes the connection; once subscribed,
+	// Subscribe owns cancellation and drains instead.
+	stopHandshakeWatch := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
 	})
-	stopCancellation := func() { stopContextWatch() }
-	fail := func(err error) (net.Conn, *bufio.Reader, func(), error) {
-		stopCancellation()
+	fail := func(err error) (net.Conn, *bufio.Reader, error) {
+		stopHandshakeWatch()
 		_ = conn.Close()
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	_ = conn.SetDeadline(time.Now().Add(c.timeout))
@@ -160,26 +221,11 @@ func (c *RedisQueueClient) openSubscriptionConnection(ctx context.Context, chann
 	if !ok || kind != "subscribe" || !strings.EqualFold(confirmedChannel, channel) {
 		return fail(fmt.Errorf("redis subscribe %q: unexpected confirmation", channel))
 	}
-	_ = conn.SetDeadline(time.Time{})
-	return conn, reader, stopCancellation, nil
-}
-
-func (c *RedisQueueClient) keepSubscriptionAlive(conn net.Conn, done <-chan struct{}) {
-	ticker := time.NewTicker(redisSubscriptionKeepaliveInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		case <-ticker.C:
-			_ = conn.SetWriteDeadline(time.Now().Add(c.timeout))
-			if err := writeRESPCommand(conn, cpaManagementRedisPingCommand); err != nil {
-				// The read loop observes the broken connection and ends the session.
-				_ = conn.SetReadDeadline(time.Now())
-				return
-			}
-		}
+	if !stopHandshakeWatch() {
+		return fail(fmt.Errorf("redis subscribe %q: %w", channel, ctx.Err()))
 	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, reader, nil
 }
 
 // redisPubSubFrame reads CPA pub/sub frames: subscribe/unsubscribe/message

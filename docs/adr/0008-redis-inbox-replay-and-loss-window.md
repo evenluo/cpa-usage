@@ -21,7 +21,7 @@ CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe 
 
 - Retrying a persisted row after event insertion or processed-mark failure is deterministic across clock changes.
 - Newly popped provider error bodies and response headers do not enter SQLite or its backups. Durable `UsageEvent` and API projections likewise contain only the selected evidence fields.
-- Pushed records share this loss window: a record delivered by `SUBSCRIBE` but not yet committed to SQLite (including one buffered in memory during a crash) is lost and logged the same way.
+- Pushed records share this loss window: a record delivered by `SUBSCRIBE` but not yet committed to SQLite (including one buffered in memory during a crash) is lost. ADR 0010 lists the additional CPA-side pub/sub loss windows (subscriber drop, broken connection, shutdown).
 - Operators receive an explicit failed pull and error log if SQLite cannot persist a popped batch, but must treat that batch as lost rather than recoverable.
 
 ## Compatibility

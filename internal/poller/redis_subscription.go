@@ -34,10 +34,10 @@ type RedisChannelSubscriber interface {
 }
 
 // RedisUsageSubscriptionSink owns admission and persistence for pushed usage.
-// AdmitRedisUsageSubscription runs before every (re)subscribe on either CPA
-// channel, so an instance guard can refuse a stream from the wrong CPA.
+// AdmitCPASubscription runs before every (re)subscribe on either CPA channel;
+// it is where the CPA instance guard refuses a stream from the wrong CPA.
 type RedisUsageSubscriptionSink interface {
-	AdmitRedisUsageSubscription(ctx context.Context) error
+	AdmitCPASubscription(ctx context.Context) error
 	PersistSubscribedRedisUsage(ctx context.Context, messages []string, receivedAt time.Time) (*servicedto.RedisInboxPullResult, error)
 }
 
@@ -129,7 +129,7 @@ func (s *RedisSubscriptions) runChannel(ctx context.Context, channel string, ses
 	backoff := s.config.RetryBackoff
 	for ctx.Err() == nil {
 		s.setState(channel, SubscriptionStateConnecting)
-		if err := s.usageSink.AdmitRedisUsageSubscription(ctx); err != nil {
+		if err := s.usageSink.AdmitCPASubscription(ctx); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -151,13 +151,21 @@ func (s *RedisSubscriptions) runChannel(ctx context.Context, channel string, ses
 		}
 		if errors.Is(err, cpa.ErrRedisSubscriptionUnsupported) {
 			s.setState(channel, SubscriptionStateUnsupported)
-			slog.Warn("cpa does not support redis subscription; usage ingest relies on LPOP only", "channel", channel, "error", err, "recheck_in", redisSubscriptionUnsupportedBackoff.String())
+			consequence := "usage ingest relies on LPOP only"
+			if channel == cpa.ManagementErrorsChannel {
+				consequence = "credential error events are not received"
+			}
+			slog.Warn("cpa does not support redis subscription; "+consequence, "channel", channel, "error", err, "recheck_in", redisSubscriptionUnsupportedBackoff.String())
 			if !s.sleep(ctx, redisSubscriptionUnsupportedBackoff) {
 				return
 			}
 			continue
 		}
 		s.setState(channel, SubscriptionStateDisconnected)
+		if errors.Is(err, cpa.ErrRedisQueueAuth) {
+			// Repeated AUTH failures count toward CPA's per-IP ban; retry slowly.
+			backoff = s.config.MaxBackoff
+		}
 		slog.Warn("cpa redis subscription ended", "channel", channel, "error", err, "retry_in", backoff.String())
 		if !s.sleep(ctx, backoff) {
 			return
@@ -177,7 +185,8 @@ type receivedUsageMessage struct {
 
 // runUsageSession reads pushed usage into a bounded buffer and persists it in
 // batches. When SQLite falls behind, the full buffer blocks the reader; CPA then
-// drops this subscriber and queues new records for the LPOP backfill instead.
+// drops this subscriber, discarding the record that found its buffer full and
+// the records still in that buffer, and queues later records for LPOP backfill.
 func (s *RedisSubscriptions) runUsageSession(ctx context.Context, subscribed func()) error {
 	buffer := make(chan receivedUsageMessage, s.config.BatchSize*4)
 	flushed := make(chan struct{})
@@ -226,11 +235,13 @@ func (s *RedisSubscriptions) persistUsageBatches(buffer <-chan receivedUsageMess
 }
 
 func (s *RedisSubscriptions) runErrorsSession(ctx context.Context, subscribed func()) error {
+	// Events handed over while the session drains at shutdown are still recorded.
+	recordCtx := context.WithoutCancel(ctx)
 	return s.subscriber.Subscribe(ctx, cpa.RedisSubscription{
 		Channel:    cpa.ManagementErrorsChannel,
 		Subscribed: subscribed,
 		Message: func(payload string) {
-			if err := s.errorSink.RecordCPACredentialErrorEvent(ctx, payload, s.now().UTC()); err != nil && ctx.Err() == nil {
+			if err := s.errorSink.RecordCPACredentialErrorEvent(recordCtx, payload, s.now().UTC()); err != nil {
 				slog.Warn("record cpa credential error event failed", "error", err)
 			}
 		},

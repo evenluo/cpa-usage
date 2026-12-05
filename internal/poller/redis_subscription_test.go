@@ -41,7 +41,7 @@ type recordingSubscriptionSink struct {
 	errors    []string
 }
 
-func (s *recordingSubscriptionSink) AdmitRedisUsageSubscription(context.Context) error {
+func (s *recordingSubscriptionSink) AdmitCPASubscription(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.admits++

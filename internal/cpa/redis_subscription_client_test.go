@@ -141,3 +141,36 @@ func TestRedisSubscriptionCancellationDuringMessageHandlerEndsSession(t *testing
 		t.Fatal("subscription kept reading after cancellation during a message handler")
 	}
 }
+
+func TestRedisSubscriptionCancellationDrainsFramesUntilUnsubscribeConfirmed(t *testing.T) {
+	server := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		readRESPCommand(t, reader)
+		fmt.Fprint(conn, "+OK\r\n")
+		readRESPCommand(t, reader)
+		fmt.Fprint(conn, "*3\r\n$9\r\nsubscribe\r\n$5\r\nusage\r\n:1\r\n")
+		writePubSubFrame(conn, "message", "usage", `{"first":1}`)
+		if got := readRESPCommand(t, reader); strings.Join(got, " ") != "UNSUBSCRIBE" {
+			t.Errorf("expected UNSUBSCRIBE on cancellation, got %v", got)
+			return
+		}
+		// Frames CPA wrote before handling UNSUBSCRIBE must still be delivered.
+		writePubSubFrame(conn, "message", "usage", `{"in_flight":1}`)
+		fmt.Fprint(conn, "*3\r\n$11\r\nunsubscribe\r\n$5\r\nusage\r\n:0\r\n")
+	})
+	client := NewRedisQueueClientWithOptions(RedisQueueOptions{BaseURL: server.URL, ManagementKey: "secret", Timeout: time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	var messages []string
+	err := client.Subscribe(ctx, RedisSubscription{Channel: ManagementUsageChannel, Message: func(payload string) {
+		messages = append(messages, payload)
+		if len(messages) == 1 {
+			cancel()
+		}
+	}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if len(messages) != 2 || messages[1] != `{"in_flight":1}` {
+		t.Fatalf("expected in-flight frame to be drained, got %#v", messages)
+	}
+}

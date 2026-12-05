@@ -148,9 +148,9 @@ func (s *SyncService) PullRedisUsageInbox(ctx context.Context) (*servicedto.Redi
 	return s.intake.pull(ctx)
 }
 
-// AdmitRedisUsageSubscription 在每次建立 usage SUBSCRIBE 之前调用。
+// AdmitCPASubscription 在每次建立 usage SUBSCRIBE 之前调用。
 // SyncService 本身没有额外的准入条件；应用装配层可以用装饰器加入实例校验等守卫。
-func (s *SyncService) AdmitRedisUsageSubscription(ctx context.Context) error {
+func (s *SyncService) AdmitCPASubscription(ctx context.Context) error {
 	return s.validate(syncMetadataOptional)
 }
 

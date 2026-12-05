@@ -62,10 +62,11 @@ func DecodeCPACredentialErrorEvent(payload string, receivedAt time.Time) (string
 	if authIndex == "" {
 		return "", entities.CredentialErrorObservation{}, fmt.Errorf("decode cpa credential error event: auth_index is missing")
 	}
-	occurredAt := event.Timestamp.UTC()
 	if event.Timestamp.IsZero() {
-		occurredAt = receivedAt.UTC()
+		// CPA always stamps events; an unstamped one cannot be ordered against others.
+		return "", entities.CredentialErrorObservation{}, fmt.Errorf("decode cpa credential error event: timestamp is missing")
 	}
+	occurredAt := event.Timestamp.UTC()
 	observation := entities.CredentialErrorObservation{
 		OccurredAt:     occurredAt,
 		ReceivedAt:     receivedAt.UTC(),
