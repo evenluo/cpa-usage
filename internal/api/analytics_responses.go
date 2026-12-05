@@ -73,6 +73,15 @@ type analyticsSummaryPayload struct {
 	CacheReadShareState   string                            `json:"cache_read_share_state"`
 	EstimatedCacheSavings *float64                          `json:"estimated_cache_savings,omitempty"`
 	Accounting            analyticsAccountingSummaryPayload `json:"accounting"`
+	UpstreamCost          analyticsUpstreamCostPayload      `json:"upstream_cost"`
+}
+
+// analyticsUpstreamCostPayload is the upstream-reported spend over the
+// attempts whose upstream returned a cost. It is separate from total_cost,
+// which stays the local rate-card estimate.
+type analyticsUpstreamCostPayload struct {
+	TotalUSD float64 `json:"total_usd"`
+	Attempts int64   `json:"attempts"`
 }
 
 type analyticsAccountingSummaryPayload struct {
@@ -350,6 +359,7 @@ func mapAnalyticsSummaryPayload(summary dto.AnalyticsSummary) analyticsSummaryPa
 		CacheReadShareState:   summary.CacheReadShareState,
 		EstimatedCacheSavings: summary.EstimatedCacheSavings,
 		Accounting:            mapAnalyticsAccountingSummaryPayload(summary.Accounting),
+		UpstreamCost:          analyticsUpstreamCostPayload{TotalUSD: summary.UpstreamCost.TotalUSD, Attempts: summary.UpstreamCost.Attempts},
 	}
 }
 

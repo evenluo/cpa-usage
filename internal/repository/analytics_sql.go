@@ -8,13 +8,21 @@ import (
 	"cpa-usage/internal/repository/dto"
 )
 
-func analyticsCostSQLExpressionWithPromptTokens(promptTokens string, outputTokens string, cachedTokens string) string {
+// analyticsCostSQLExpression prices complete canonical tokens. Prompt tokens
+// include cache writes at the prompt rate; the cache-write terms then move
+// cache-write tokens to their configured rate (unset rates add zero), and the
+// 1h-TTL subset from the cache-write rate to the 1h rate.
+func analyticsCostSQLExpression(promptTokens string, outputTokens string, cachedTokens string, cacheWriteTokens string, cacheWrite1hTokens string) string {
+	cacheWriteRate := "COALESCE(model_price_settings.cache_write_price_per1_m, model_price_settings.prompt_price_per1_m)"
+	cacheWrite1hRate := "COALESCE(model_price_settings.cache_write_1h_price_per1_m, " + cacheWriteRate + ")"
 	return `CASE
 		WHEN model_price_settings.id IS NULL THEN 0
 		ELSE
 			(` + promptTokens + ` / 1000000.0) * model_price_settings.prompt_price_per1_m +
 			(` + outputTokens + ` / 1000000.0) * model_price_settings.completion_price_per1_m +
-			(` + cachedTokens + ` / 1000000.0) * model_price_settings.cache_price_per1_m
+			(` + cachedTokens + ` / 1000000.0) * model_price_settings.cache_price_per1_m +
+			(` + cacheWriteTokens + ` / 1000000.0) * (` + cacheWriteRate + ` - model_price_settings.prompt_price_per1_m) +
+			(` + cacheWrite1hTokens + ` / 1000000.0) * (` + cacheWrite1hRate + ` - ` + cacheWriteRate + `)
 	END`
 }
 

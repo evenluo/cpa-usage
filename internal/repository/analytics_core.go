@@ -274,6 +274,8 @@ func addAnalyticsAggregateRow(dst *analyticsAggregateRow, src analyticsAggregate
 	dst.CacheSavings += src.CacheSavings
 	dst.CacheSavingsEligibleRows += src.CacheSavingsEligibleRows
 	dst.CacheSavingsIneligibleRows += src.CacheSavingsIneligibleRows
+	dst.UpstreamCostUSD += src.UpstreamCostUSD
+	dst.UpstreamCostAttempts += src.UpstreamCostAttempts
 	dst.MissingPricingEvents += src.MissingPricingEvents
 	dst.PricedBillableEvents += src.PricedBillableEvents
 	dst.AccountingAbsentAttempts += src.AccountingAbsentAttempts

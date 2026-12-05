@@ -416,7 +416,7 @@ func TestUsageEventsReturnsFilteredRows(t *testing.T) {
 		`"attempt_facts":{`, `"generate":true`, `"stream":false`, `"request_service_tier":"priority"`, `"response_service_tier":"default"`,
 		`"accounting":{"state":"valid"`, `"quality":"complete"`,
 		`"total_tokens":14`,
-		`"input":{"total_tokens":10,"uncached_tokens":6,"cache_read_tokens":0,"cache_write_tokens":4}`,
+		`"input":{"total_tokens":10,"uncached_tokens":6,"cache_read_tokens":0,"cache_write_tokens":4,"cache_write_5m_tokens":null,"cache_write_1h_tokens":null}`,
 		`"output":{"total_tokens":4,"non_reasoning_tokens":2,"reasoning_tokens":2}`, `"unclassified_tokens":0`,
 	} {
 		if !contains(body, fact) {
@@ -489,7 +489,7 @@ func TestUsageEventsReturnsUnavailableOutputTPSAsNull(t *testing.T) {
 	if !contains(body, `"ttft_ms":null`) || strings.Count(body, `"output_tps":null`) != 1 || strings.Count(body, `"end_to_end_output_tps":null`) != 1 {
 		t.Fatalf("expected missing TTFT and Output TPS to remain null: %s", body)
 	}
-	if !contains(body, `"attempt_facts":{"generate":null,"stream":null,"request_service_tier":null,"response_service_tier":null,"output_tps":null,"end_to_end_output_tps":null,"accounting":{"state":"absent"`) ||
+	if !contains(body, `"attempt_facts":{"generate":null,"stream":null,"request_service_tier":null,"response_service_tier":null,"effective_service_tier":null,"upstream_service_tier":null,"response_model":null,"upstream_cost":null,"output_tps":null,"end_to_end_output_tps":null,"accounting":{"state":"absent"`) ||
 		!contains(body, `"quality":null`) || !contains(body, `"unclassified_tokens":null`) {
 		t.Fatalf("expected absent attempt facts to remain explicit nulls: %s", body)
 	}

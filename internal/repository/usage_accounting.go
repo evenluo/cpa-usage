@@ -23,10 +23,12 @@ func InterpretUsageAttempt(event entities.UsageEvent) dto.UsageAttemptFacts {
 			Quality:     event.TokenQuality,
 			TotalTokens: event.CanonicalTotalTokens,
 			Input: dto.UsageTokenInput{
-				TotalTokens:      event.CanonicalInputTokens,
-				UncachedTokens:   event.CanonicalUncachedTokens,
-				CacheReadTokens:  event.CanonicalCacheReadTokens,
-				CacheWriteTokens: event.CanonicalCacheWriteTokens,
+				TotalTokens:        event.CanonicalInputTokens,
+				UncachedTokens:     event.CanonicalUncachedTokens,
+				CacheReadTokens:    event.CanonicalCacheReadTokens,
+				CacheWriteTokens:   event.CanonicalCacheWriteTokens,
+				CacheWrite5mTokens: event.CacheWrite5mTokens,
+				CacheWrite1hTokens: event.CacheWrite1hTokens,
 			},
 			Output: dto.UsageTokenOutput{
 				TotalTokens:        event.CanonicalOutputTokens,
@@ -35,9 +37,19 @@ func InterpretUsageAttempt(event entities.UsageEvent) dto.UsageAttemptFacts {
 			},
 			UnclassifiedTokens: event.CanonicalUnclassifiedTokens,
 		},
-		Generate:            event.Generate,
-		Stream:              event.Stream,
-		ResponseServiceTier: event.ResponseServiceTier,
+		Generate:             event.Generate,
+		Stream:               event.Stream,
+		ResponseServiceTier:  event.ResponseServiceTier,
+		EffectiveServiceTier: event.EffectiveServiceTier,
+		UpstreamServiceTier:  event.UpstreamServiceTier,
+		ResponseModel:        event.ResponseModel,
+	}
+	if event.UpstreamCostUSD != nil || event.UpstreamCostIsBYOK != nil || event.UpstreamInferenceCostUSD != nil {
+		facts.UpstreamCost = &dto.UsageUpstreamCost{
+			CostUSD:                  event.UpstreamCostUSD,
+			IsBYOK:                   event.UpstreamCostIsBYOK,
+			UpstreamInferenceCostUSD: event.UpstreamInferenceCostUSD,
+		}
 	}
 	if tier := strings.TrimSpace(event.ServiceTier); tier != "" {
 		facts.RequestServiceTier = &tier

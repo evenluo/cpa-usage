@@ -26,8 +26,13 @@ func accountingFixture(t testing.TB, name string) string {
 
 func mutateAccountingFixture(t testing.TB, mutate func(map[string]any)) string {
 	t.Helper()
+	return mutateFixture(t, "v7.2.152-complete", mutate)
+}
+
+func mutateFixture(t testing.TB, name string, mutate func(map[string]any)) string {
+	t.Helper()
 	var data map[string]any
-	if err := json.Unmarshal([]byte(accountingFixture(t, "v7.2.152-complete")), &data); err != nil {
+	if err := json.Unmarshal([]byte(accountingFixture(t, name)), &data); err != nil {
 		t.Fatal(err)
 	}
 	mutate(data)

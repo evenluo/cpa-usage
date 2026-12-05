@@ -79,6 +79,8 @@ func UpsertModelPriceSetting(db *gorm.DB, input dto.ModelPriceSettingInput) (*en
 	setting.PromptPricePer1M = input.PromptPricePer1M
 	setting.CompletionPricePer1M = input.CompletionPricePer1M
 	setting.CachePricePer1M = input.CachePricePer1M
+	setting.CacheWritePricePer1M = input.CacheWritePricePer1M
+	setting.CacheWrite1hPricePer1M = input.CacheWrite1hPricePer1M
 
 	if err := db.Save(setting).Error; err != nil {
 		return nil, fmt.Errorf("save pricing setting: %w", err)
