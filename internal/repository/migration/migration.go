@@ -1,6 +1,21 @@
+// Package migration evolves existing SQLite databases from the 2026-12 schema
+// baseline forward.
+//
+// A fresh database is created from the current entities (AutoMigrate) and
+// marked as being at the latest version, so a migration only ever runs on a
+// database that was already on disk. The migrations written before the
+// baseline were squashed in 2026-12; their history lives in git. A database
+// that never reached the baseline is refused with a message instead of being
+// half-migrated.
+//
+// To change the schema, change the entity and append a migration to
+// orderedMigrations that brings an existing database to the same shape. If
+// the change alters how rollups are built, the migration also schedules a
+// rollup rebuild through the usage rollup backfill state.
 package migration
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -9,65 +24,34 @@ import (
 )
 
 const (
-	migrationAddUsageEventRedisFields               = "20260503_add_usage_event_redis_fields"
-	migrationBackfillUsageEventRedisFields          = "20260503_backfill_usage_event_redis_fields"
-	migrationDropSnapshotRuns                       = "20260503_drop_snapshot_runs"
-	migrationDropLegacySnapshotRunColumns           = "20260504_drop_legacy_snapshot_run_columns"
-	migrationCreateUsageIdentities                  = "20260504_create_usage_identities"
-	migrationMigrateUsageIdentitiesMetadata         = "20260504_migrate_usage_identities_metadata"
-	migrationBackfillUsageEventIdentityFields       = "20260504_backfill_usage_event_identity_fields"
-	migrationBackfillUsageIdentityStats             = "20260504_backfill_usage_identity_stats"
-	migrationDropLegacyMetadataTables               = "20260504_drop_legacy_metadata_tables"
-	migrationRemovePrefixUsageIdentities            = "20260504_remove_prefix_usage_identities"
-	migrationAddUsageIdentityLookupKey              = "20260505_add_usage_identity_lookup_key"
-	migrationMigrateAIProviderIdentitiesToAuthIndex = "20260505_migrate_ai_provider_identities_to_auth_index"
-	migrationAddUsagePerformanceIndexes             = "20260506_add_usage_performance_indexes"
-	migrationAddUsageIdentityMetadataFields         = "20260507_add_usage_identity_metadata_fields"
-	migrationAddUsageEventModelAlias                = "20260508_add_usage_event_model_alias"
-	migrationUpdateUsageIdentityQuotaFields         = "20260509_update_usage_identity_quota_fields"
-	migrationRemoveUsageIdentityQuotaFields         = "20260510_remove_usage_identity_quota_fields"
-	migrationAddUsageIdentityBaseURL                = "20260511_add_usage_identity_base_url"
-	migrationCreateKeyAliases                       = "20260513_create_key_aliases"
-	migrationEnsureUsageEventEventKeyUnique         = "20260518_ensure_usage_event_event_key_unique"
-	migrationCreateUsageRollupBackfillState         = "20260707_create_usage_rollup_backfill_state"
-	migrationCreateUsageRollupsHourly               = "20260707_create_usage_rollups_hourly"
-	migrationAddRedisInboxProcessableIndex          = "20260707_add_redis_inbox_processable_index"
-	migrationAddUsageEventTTFT                      = "20260714_add_usage_event_ttft"
-	migrationAddUsageAttemptFields                  = "20260831_add_usage_attempt_fields"
-	migrationAddUsageRollupCacheReadFields          = "20260831_add_usage_rollup_cache_read_fields"
-	migrationAddUsageAccountingFields               = "20260907_add_usage_accounting_fields"
-	migrationAddUsageRollupAccountingFields         = "20260907_add_usage_rollup_accounting_fields"
-	migrationAddUsageIdentityDisabled               = "20260902_add_usage_identity_disabled"
-	migrationAddUsageIdentityAvailability           = "20260907_add_usage_identity_availability"
-	migrationAddUsageIdentityPassiveQuota           = "20260907_add_usage_identity_passive_quota"
-	migrationMakeUsageEventCacheColumnsNullable     = "20260907_make_usage_event_cache_columns_nullable"
-	migrationCreateQuotaObservations                = "20260908_create_quota_observations"
-	migrationAddUsageIdentityAuthRenewal            = "20261103_add_usage_identity_auth_renewal"
-	migrationAddUsageUpstreamObservationFields      = "20261205_add_usage_upstream_observation_fields"
-	migrationAddUsageIdentityCredentialError        = "20261205_add_usage_identity_credential_error"
-	migrationCreateCPAInstanceBindings              = "20261205_create_cpa_instance_bindings"
-	migrationAddServiceTierPricing                  = "20261205_add_service_tier_pricing"
+	// baselineVersion marks a database at the 2026-12 schema baseline.
+	baselineVersion = "20261205_baseline"
+	// lastPreBaselineVersion is the newest migration squashed into the
+	// baseline. A database whose ledger holds it has every pre-baseline
+	// migration applied and is adopted onto the baseline.
+	lastPreBaselineVersion = "20261205_add_service_tier_pricing"
 )
 
-type schemaMigration struct {
-	Version   string    `gorm:"primaryKey;column:version"`
-	AppliedAt time.Time `gorm:"not null;column:applied_at"`
-}
-
-func (schemaMigration) TableName() string {
-	return "schema_migrations"
-}
+// ErrPredatesBaseline means the database is older than the schema baseline.
+var ErrPredatesBaseline = errors.New("database predates the 2026-12 schema baseline")
 
 type databaseMigration struct {
 	version string
 	run     func(*gorm.DB) error
 }
 
+// orderedMigrations lists the migrations after the baseline, oldest first.
+func orderedMigrations() []databaseMigration {
+	return nil
+}
+
 func Run(db *gorm.DB) error {
 	if err := createSchemaMigrationsTable(db); err != nil {
 		return err
 	}
-
+	if err := adoptBaseline(db); err != nil {
+		return err
+	}
 	for _, migration := range orderedMigrations() {
 		if err := runSchemaMigration(db, migration); err != nil {
 			return err
@@ -82,13 +66,46 @@ func MarkAllAsApplied(db *gorm.DB) error {
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
+		versions := []string{baselineVersion}
 		for _, migration := range orderedMigrations() {
-			if err := tx.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)", migration.version, now).Error; err != nil {
-				return fmt.Errorf("mark schema migration %s applied: %w", migration.version, err)
+			versions = append(versions, migration.version)
+		}
+		for _, version := range versions {
+			if err := tx.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)", version, now).Error; err != nil {
+				return fmt.Errorf("mark schema migration %s applied: %w", version, err)
 			}
 		}
 		return nil
 	})
+}
+
+// adoptBaseline records the baseline for a database that applied every
+// pre-baseline migration, and refuses one that did not.
+func adoptBaseline(db *gorm.DB) error {
+	atBaseline, err := hasVersion(db, baselineVersion)
+	if err != nil || atBaseline {
+		return err
+	}
+	complete, err := hasVersion(db, lastPreBaselineVersion)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		return fmt.Errorf("%w: it lacks schema migration %s; start a CPA Usage image built from commit 382b9d1 (PR #197) through 703975a once to finish the old migrations, then upgrade", ErrPredatesBaseline, lastPreBaselineVersion)
+	}
+	if err := db.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)", baselineVersion, time.Now().UTC()).Error; err != nil {
+		return fmt.Errorf("record schema baseline: %w", err)
+	}
+	slog.Info("schema baseline adopted", "version", baselineVersion)
+	return nil
+}
+
+func hasVersion(db *gorm.DB, version string) (bool, error) {
+	var count int64
+	if err := db.Table("schema_migrations").Where("version = ?", version).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("check schema migration %s: %w", version, err)
+	}
+	return count > 0, nil
 }
 
 func createSchemaMigrationsTable(db *gorm.DB) error {
@@ -98,58 +115,14 @@ func createSchemaMigrationsTable(db *gorm.DB) error {
 	return nil
 }
 
-func orderedMigrations() []databaseMigration {
-	return []databaseMigration{
-		{version: migrationAddUsageEventRedisFields, run: addUsageEventRedisFieldsMigration},
-		{version: migrationBackfillUsageEventRedisFields, run: backfillUsageEventRedisFieldsMigration},
-		{version: migrationDropSnapshotRuns, run: dropSnapshotRunsMigration},
-		{version: migrationDropLegacySnapshotRunColumns, run: dropLegacySnapshotRunColumnsMigration},
-		{version: migrationCreateUsageIdentities, run: createUsageIdentitiesMigration},
-		{version: migrationMigrateUsageIdentitiesMetadata, run: migrateUsageIdentitiesMetadataMigration},
-		{version: migrationBackfillUsageEventIdentityFields, run: backfillUsageEventIdentityFieldsMigration},
-		{version: migrationBackfillUsageIdentityStats, run: backfillUsageIdentityStatsMigration},
-		{version: migrationDropLegacyMetadataTables, run: dropLegacyMetadataTablesMigration},
-		{version: migrationRemovePrefixUsageIdentities, run: removePrefixUsageIdentitiesMigration},
-		{version: migrationAddUsageIdentityLookupKey, run: addUsageIdentityLookupKeyMigration},
-		{version: migrationMigrateAIProviderIdentitiesToAuthIndex, run: migrateAIProviderIdentitiesToAuthIndexMigration},
-		{version: migrationAddUsagePerformanceIndexes, run: addUsagePerformanceIndexesMigration},
-		{version: migrationAddUsageIdentityMetadataFields, run: addUsageIdentityMetadataFieldsMigration},
-		{version: migrationAddUsageEventModelAlias, run: addUsageEventModelAliasMigration},
-		{version: migrationUpdateUsageIdentityQuotaFields, run: updateUsageIdentityQuotaFieldsMigration},
-		{version: migrationRemoveUsageIdentityQuotaFields, run: removeUsageIdentityQuotaFieldsMigration},
-		{version: migrationAddUsageIdentityBaseURL, run: addUsageIdentityBaseURLMigration},
-		{version: migrationCreateKeyAliases, run: createKeyAliasesMigration},
-		{version: migrationEnsureUsageEventEventKeyUnique, run: ensureUsageEventEventKeyUniqueMigration},
-		{version: migrationCreateUsageRollupBackfillState, run: createUsageRollupBackfillStateMigration},
-		{version: migrationCreateUsageRollupsHourly, run: createUsageRollupsHourlyMigration},
-		{version: migrationAddRedisInboxProcessableIndex, run: addRedisInboxProcessableIndexMigration},
-		{version: migrationAddUsageEventTTFT, run: addUsageEventTTFTMigration},
-		{version: migrationAddUsageAttemptFields, run: addUsageAttemptFieldsMigration},
-		{version: migrationAddUsageRollupCacheReadFields, run: addUsageRollupCacheReadFieldsMigration},
-		{version: migrationAddUsageIdentityDisabled, run: addUsageIdentityDisabledMigration},
-		{version: migrationAddUsageAccountingFields, run: addUsageAccountingFieldsMigration},
-		{version: migrationAddUsageIdentityAvailability, run: addUsageIdentityAvailabilityMigration},
-		{version: migrationAddUsageRollupAccountingFields, run: addUsageRollupAccountingFieldsMigration},
-		{version: migrationAddUsageIdentityPassiveQuota, run: addUsageIdentityPassiveQuotaMigration},
-		{version: migrationMakeUsageEventCacheColumnsNullable, run: makeUsageEventCacheColumnsNullableMigration},
-		{version: migrationCreateQuotaObservations, run: createQuotaObservationsMigration},
-		{version: migrationAddUsageIdentityAuthRenewal, run: addUsageIdentityAuthRenewalMigration},
-		{version: migrationAddUsageUpstreamObservationFields, run: addUsageUpstreamObservationFieldsMigration},
-		{version: migrationAddUsageIdentityCredentialError, run: addUsageIdentityCredentialErrorMigration},
-		{version: migrationCreateCPAInstanceBindings, run: createCPAInstanceBindingsMigration},
-		{version: migrationAddServiceTierPricing, run: addServiceTierPricingMigration},
-	}
-}
-
 func runSchemaMigration(db *gorm.DB, migration databaseMigration) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		var count int64
-		if err := tx.Table("schema_migrations").Where("version = ?", migration.version).Count(&count).Error; err != nil {
+		applied, err := hasVersion(tx, migration.version)
+		if err != nil {
 			slog.Error("schema migration failed", "version", migration.version, "error", err)
-			return fmt.Errorf("check schema migration %s: %w", migration.version, err)
+			return err
 		}
-		if count > 0 {
-			slog.Info("schema migration skipped", "version", migration.version)
+		if applied {
 			return nil
 		}
 		slog.Info("schema migration started", "version", migration.version)
@@ -157,7 +130,7 @@ func runSchemaMigration(db *gorm.DB, migration databaseMigration) error {
 			slog.Error("schema migration failed", "version", migration.version, "error", err)
 			return fmt.Errorf("run schema migration %s: %w", migration.version, err)
 		}
-		if err := tx.Create(&schemaMigration{Version: migration.version, AppliedAt: time.Now().UTC()}).Error; err != nil {
+		if err := tx.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", migration.version, time.Now().UTC()).Error; err != nil {
 			slog.Error("schema migration failed", "version", migration.version, "error", err)
 			return fmt.Errorf("record schema migration %s: %w", migration.version, err)
 		}

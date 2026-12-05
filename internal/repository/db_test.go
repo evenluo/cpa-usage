@@ -66,8 +66,8 @@ func TestOpenDatabaseCreatesFreshDatabaseFromCurrentSchemaWithoutRunningMigratio
 	if err := db.Table("schema_migrations").Count(&count).Error; err != nil {
 		t.Fatalf("count schema migrations: %v", err)
 	}
-	if count != 38 {
-		t.Fatalf("expected fresh database to mark 38 migrations applied, got %d", count)
+	if count != 1 {
+		t.Fatalf("expected fresh database to record only the schema baseline, got %d", count)
 	}
 	if strings.Contains(logs.String(), "schema migration started") {
 		t.Fatalf("expected fresh database creation not to run version migrations, got logs:\n%s", logs.String())
@@ -110,67 +110,6 @@ func TestOpenDatabasePreservesExistingUsageRollupBackfillProgress(t *testing.T) 
 	}
 	if status.Status != dto.RollupBackfillStatusCompleted || !status.TargetBucketStart.Equal(target) || !status.CoveredBucketStart.Equal(covered) {
 		t.Fatalf("expected OpenDatabase to preserve completed backfill progress, got %+v", status)
-	}
-}
-
-func TestCacheReadRollupUpgradeWithoutStateCompletesOldAndExactBuckets(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "app.db")
-	db, err := OpenDatabase(config.Config{SQLitePath: dbPath})
-	if err != nil {
-		t.Fatalf("open current-schema database: %v", err)
-	}
-
-	oldBucket := time.Date(2026, 8, 31, 9, 0, 0, 0, time.UTC)
-	exactBucket := oldBucket.Add(2 * time.Hour)
-	latestBucket := exactBucket.Add(2 * time.Hour)
-	cacheReadTokens := int64(20)
-	if err := db.Create([]entities.UsageEvent{
-		{EventKey: "unfinished-old", Provider: "provider", Model: "model", Timestamp: oldBucket.Add(5 * time.Minute), InputTokens: 40, TotalTokens: 40},
-		{EventKey: "unfinished-exact", Provider: "provider", Model: "model", Timestamp: exactBucket.Add(5 * time.Minute), InputTokens: 100, CacheReadTokens: &cacheReadTokens, TotalTokens: 100},
-		{EventKey: "unfinished-latest", Provider: "provider", Model: "model", Timestamp: latestBucket.Add(5 * time.Minute), InputTokens: 60, TotalTokens: 60},
-	}).Error; err != nil {
-		t.Fatalf("seed pre-upgrade usage events: %v", err)
-	}
-	if err := db.Where("name = ?", entities.UsageRollupBackfillStateName).Delete(&entities.UsageRollupBackfillState{}).Error; err != nil {
-		t.Fatalf("remove pre-upgrade backfill state: %v", err)
-	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = ?", "20260831_add_usage_rollup_cache_read_fields").Error; err != nil {
-		t.Fatalf("mark cache-read rollup migration pending: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("get pre-upgrade sql database: %v", err)
-	}
-	if err := sqlDB.Close(); err != nil {
-		t.Fatalf("close pre-upgrade database: %v", err)
-	}
-
-	reopened, err := OpenDatabase(config.Config{SQLitePath: dbPath})
-	if err != nil {
-		t.Fatalf("reopen database for cache-read rollup migration: %v", err)
-	}
-	defer closeTestDatabase(t, reopened)
-	status, err := GetUsageRollupBackfillStatus(context.Background(), reopened)
-	if err != nil {
-		t.Fatalf("load row-absent migrated backfill state: %v", err)
-	}
-	if status.Status != dto.RollupBackfillStatusPending || status.CoveredBucketStart != nil || status.TargetBucketStart == nil || !status.TargetBucketStart.Equal(latestBucket) {
-		t.Fatalf("expected row-absent migration to retain full backfill semantics through latest event, got %+v", status)
-	}
-
-	result, err := BackfillUsageRollupsBatch(reopened, latestBucket.Add(2*time.Hour), 24)
-	if err != nil {
-		t.Fatalf("backfill row-absent migrated range: %v", err)
-	}
-	if !result.Done || result.RebuiltBucketCount != 5 || result.BatchStart == nil || !result.BatchStart.Equal(oldBucket) || result.BatchEnd == nil || !result.BatchEnd.Equal(latestBucket) {
-		t.Fatalf("expected full old-to-latest range to complete, got %+v", result)
-	}
-	var rollups []entities.UsageRollupHourly
-	if err := reopened.Order("bucket_start ASC").Find(&rollups).Error; err != nil {
-		t.Fatalf("load rebuilt old and exact rollups: %v", err)
-	}
-	if len(rollups) != 3 || !rollups[0].BucketStart.Equal(oldBucket) || rollups[0].AccountingAbsentAttempts != 1 || !rollups[1].BucketStart.Equal(exactBucket) || rollups[1].AccountingAbsentAttempts != 1 || rollups[1].CanonicalCacheReadTokens != 0 || !rollups[2].BucketStart.Equal(latestBucket) || rollups[2].AccountingAbsentAttempts != 1 {
-		t.Fatalf("expected historical buckets to rebuild as canonical-absent, got %+v", rollups)
 	}
 }
 
@@ -459,4 +398,63 @@ func captureRepositoryLogs(t *testing.T) *bytes.Buffer {
 		slog.SetDefault(previous)
 	})
 	return &logs
+}
+
+func TestOpenDatabaseWithoutBackfillStateRebuildsEveryBucket(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "app.db")
+	db, err := OpenDatabase(config.Config{SQLitePath: dbPath})
+	if err != nil {
+		t.Fatalf("open current-schema database: %v", err)
+	}
+
+	oldBucket := time.Date(2026, 8, 31, 9, 0, 0, 0, time.UTC)
+	exactBucket := oldBucket.Add(2 * time.Hour)
+	latestBucket := exactBucket.Add(2 * time.Hour)
+	cacheReadTokens := int64(20)
+	if err := db.Create([]entities.UsageEvent{
+		{EventKey: "unfinished-old", Provider: "provider", Model: "model", Timestamp: oldBucket.Add(5 * time.Minute), InputTokens: 40, TotalTokens: 40},
+		{EventKey: "unfinished-exact", Provider: "provider", Model: "model", Timestamp: exactBucket.Add(5 * time.Minute), InputTokens: 100, CacheReadTokens: &cacheReadTokens, TotalTokens: 100},
+		{EventKey: "unfinished-latest", Provider: "provider", Model: "model", Timestamp: latestBucket.Add(5 * time.Minute), InputTokens: 60, TotalTokens: 60},
+	}).Error; err != nil {
+		t.Fatalf("seed pre-upgrade usage events: %v", err)
+	}
+	if err := db.Where("name = ?", entities.UsageRollupBackfillStateName).Delete(&entities.UsageRollupBackfillState{}).Error; err != nil {
+		t.Fatalf("remove pre-upgrade backfill state: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get pre-upgrade sql database: %v", err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatalf("close pre-upgrade database: %v", err)
+	}
+
+	reopened, err := OpenDatabase(config.Config{SQLitePath: dbPath})
+	if err != nil {
+		t.Fatalf("reopen database without backfill state: %v", err)
+	}
+	defer closeTestDatabase(t, reopened)
+	status, err := GetUsageRollupBackfillStatus(context.Background(), reopened)
+	if err != nil {
+		t.Fatalf("load row-absent migrated backfill state: %v", err)
+	}
+	if status.Status != dto.RollupBackfillStatusPending || status.CoveredBucketStart != nil {
+		t.Fatalf("expected a missing backfill state to be recreated as pending with nothing covered, got %+v", status)
+	}
+
+	result, err := BackfillUsageRollupsBatch(reopened, latestBucket.Add(2*time.Hour), 24)
+	if err != nil {
+		t.Fatalf("backfill without state: %v", err)
+	}
+	// Without a recorded target the backfill runs up to the last closed hour.
+	if !result.Done || result.RebuiltBucketCount != 6 || result.BatchStart == nil || !result.BatchStart.Equal(oldBucket) || result.BatchEnd == nil || !result.BatchEnd.Equal(latestBucket.Add(time.Hour)) {
+		t.Fatalf("expected the full range from the oldest event to complete, got %+v", result)
+	}
+	var rollups []entities.UsageRollupHourly
+	if err := reopened.Order("bucket_start ASC").Find(&rollups).Error; err != nil {
+		t.Fatalf("load rebuilt old and exact rollups: %v", err)
+	}
+	if len(rollups) != 3 || !rollups[0].BucketStart.Equal(oldBucket) || rollups[0].AccountingAbsentAttempts != 1 || !rollups[1].BucketStart.Equal(exactBucket) || rollups[1].AccountingAbsentAttempts != 1 || rollups[1].CanonicalCacheReadTokens != 0 || !rollups[2].BucketStart.Equal(latestBucket) || rollups[2].AccountingAbsentAttempts != 1 {
+		t.Fatalf("expected historical buckets to rebuild as canonical-absent, got %+v", rollups)
+	}
 }

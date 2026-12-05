@@ -1,224 +1,155 @@
 package migration
 
 import (
-	"fmt"
+	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
-	"cpa-usage/internal/entities"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-func TestOrderedMigrationsPreservesExecutionOrder(t *testing.T) {
-	got := make([]string, 0, len(orderedMigrations()))
-	for _, migration := range orderedMigrations() {
-		got = append(got, migration.version)
+func TestMarkAllAsAppliedRecordsBaseline(t *testing.T) {
+	db := openTestDatabase(t)
+	if err := MarkAllAsApplied(db); err != nil {
+		t.Fatalf("MarkAllAsApplied: %v", err)
 	}
-	want := []string{
-		"20260503_add_usage_event_redis_fields",
-		"20260503_backfill_usage_event_redis_fields",
-		"20260503_drop_snapshot_runs",
-		"20260504_drop_legacy_snapshot_run_columns",
-		"20260504_create_usage_identities",
-		"20260504_migrate_usage_identities_metadata",
-		"20260504_backfill_usage_event_identity_fields",
-		"20260504_backfill_usage_identity_stats",
-		"20260504_drop_legacy_metadata_tables",
-		"20260504_remove_prefix_usage_identities",
-		"20260505_add_usage_identity_lookup_key",
-		"20260505_migrate_ai_provider_identities_to_auth_index",
-		"20260506_add_usage_performance_indexes",
-		"20260507_add_usage_identity_metadata_fields",
-		"20260508_add_usage_event_model_alias",
-		"20260509_update_usage_identity_quota_fields",
-		"20260510_remove_usage_identity_quota_fields",
-		"20260511_add_usage_identity_base_url",
-		"20260513_create_key_aliases",
-		"20260518_ensure_usage_event_event_key_unique",
-		"20260707_create_usage_rollup_backfill_state",
-		"20260707_create_usage_rollups_hourly",
-		"20260707_add_redis_inbox_processable_index",
-		"20260714_add_usage_event_ttft",
-		"20260831_add_usage_attempt_fields",
-		"20260831_add_usage_rollup_cache_read_fields",
-		"20260902_add_usage_identity_disabled",
-		"20260907_add_usage_accounting_fields",
-		"20260907_add_usage_identity_availability",
-		"20260907_add_usage_rollup_accounting_fields",
-		"20260907_add_usage_identity_passive_quota",
-		"20260907_make_usage_event_cache_columns_nullable",
-		"20260908_create_quota_observations",
-		"20261103_add_usage_identity_auth_renewal",
-		"20261205_add_usage_upstream_observation_fields",
-		"20261205_add_usage_identity_credential_error",
-		"20261205_create_cpa_instance_bindings",
-		"20261205_add_service_tier_pricing",
+	if err := MarkAllAsApplied(db); err != nil {
+		t.Fatalf("MarkAllAsApplied twice: %v", err)
 	}
-	if len(got) != len(want) {
-		t.Fatalf("expected ordered migrations %v, got %v", want, got)
+	if got := appliedVersions(t, db); !reflect.DeepEqual(got, []string{baselineVersion}) {
+		t.Fatalf("applied versions = %v", got)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("expected ordered migrations %v, got %v", want, got)
-		}
+	if err := Run(db); err != nil {
+		t.Fatalf("Run on a fresh baseline: %v", err)
 	}
 }
 
-func TestOpenDatabaseRunsSchemaMigrationsAndAddsUsageEventRedisFields(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	seedLegacyRedisUsageTables(t, dbPath)
-
-	db := openMigratedDatabase(t, dbPath)
-	defer closeOpenedDatabase(t, db)
-
-	if !db.Migrator().HasTable("schema_migrations") {
-		t.Fatal("expected schema_migrations table to exist")
-	}
-	for _, column := range []string{"provider", "endpoint", "auth_type", "request_id"} {
-		if !db.Migrator().HasColumn(&entities.UsageEvent{}, column) {
-			t.Fatalf("expected usage_events.%s column to exist", column)
-		}
-	}
-	if !db.Migrator().HasColumn(&entities.UsageIdentity{}, "lookup_key") {
-		t.Fatal("expected usage_identities.lookup_key column to exist")
-	}
-
-	var versions []string
-	if err := db.Table("schema_migrations").Order("version asc").Pluck("version", &versions).Error; err != nil {
-		t.Fatalf("load schema migrations: %v", err)
-	}
-	expected := []string{
-		"20260503_add_usage_event_redis_fields",
-		"20260503_backfill_usage_event_redis_fields",
-		"20260503_drop_snapshot_runs",
-		"20260504_backfill_usage_event_identity_fields",
-		"20260504_backfill_usage_identity_stats",
-		"20260504_create_usage_identities",
-		"20260504_drop_legacy_metadata_tables",
-		"20260504_drop_legacy_snapshot_run_columns",
-		"20260504_migrate_usage_identities_metadata",
-		"20260504_remove_prefix_usage_identities",
-		"20260505_add_usage_identity_lookup_key",
-		"20260505_migrate_ai_provider_identities_to_auth_index",
-		"20260506_add_usage_performance_indexes",
-		"20260507_add_usage_identity_metadata_fields",
-		"20260508_add_usage_event_model_alias",
-		"20260509_update_usage_identity_quota_fields",
-		"20260510_remove_usage_identity_quota_fields",
-		"20260511_add_usage_identity_base_url",
-		"20260513_create_key_aliases",
-		"20260518_ensure_usage_event_event_key_unique",
-		"20260707_add_redis_inbox_processable_index",
-		"20260707_create_usage_rollup_backfill_state",
-		"20260707_create_usage_rollups_hourly",
-		"20260714_add_usage_event_ttft",
-		"20260831_add_usage_attempt_fields",
-		"20260831_add_usage_rollup_cache_read_fields",
-		"20260902_add_usage_identity_disabled",
-		"20260907_add_usage_accounting_fields",
-		"20260907_add_usage_identity_availability",
-		"20260907_add_usage_identity_passive_quota",
-		"20260907_add_usage_rollup_accounting_fields",
-		"20260907_make_usage_event_cache_columns_nullable",
-		"20260908_create_quota_observations",
-		"20261103_add_usage_identity_auth_renewal",
-		"20261205_add_service_tier_pricing",
-		"20261205_add_usage_identity_credential_error",
-		"20261205_add_usage_upstream_observation_fields",
-		"20261205_create_cpa_instance_bindings",
-	}
-	if len(versions) != len(expected) {
-		t.Fatalf("expected migration versions %v, got %v", expected, versions)
-	}
-	for i := range expected {
-		if versions[i] != expected[i] {
-			t.Fatalf("expected migration versions %v, got %v", expected, versions)
-		}
-	}
-}
-
-func TestOpenDatabaseMigrationsAreIdempotent(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	seedLegacyRedisUsageTables(t, dbPath)
-
-	db := openMigratedDatabase(t, dbPath)
-	closeOpenedDatabase(t, db)
-
-	db = openMigratedDatabase(t, dbPath)
-	defer closeOpenedDatabase(t, db)
-
-	var count int64
-	if err := db.Table("schema_migrations").Count(&count).Error; err != nil {
-		t.Fatalf("count schema migrations: %v", err)
-	}
-	expectedCount := int64(len(orderedMigrations()))
-	if count != expectedCount {
-		t.Fatalf("expected %d applied migrations after reopening database, got %d", expectedCount, count)
-	}
-}
-
-func TestOpenDatabaseLogsSchemaMigrations(t *testing.T) {
+func TestRunAdoptsBaselineAfterEveryPreBaselineMigration(t *testing.T) {
+	db := openTestDatabase(t)
 	logs := captureMigrationLogs(t, slog.LevelInfo)
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
-	seedLegacyRedisUsageTables(t, dbPath)
-
-	db := openMigratedDatabase(t, dbPath)
-	closeOpenedDatabase(t, db)
-
-	db = openMigratedDatabase(t, dbPath)
-	closeOpenedDatabase(t, db)
-
-	content := logs.String()
-	for _, want := range []string{
-		"level=INFO",
-		"msg=\"schema migration started\"",
-		"msg=\"schema migration applied\"",
-		"msg=\"schema migration skipped\"",
-		"version=20260503_add_usage_event_redis_fields",
-		"version=20260504_migrate_usage_identities_metadata",
-		"version=20260504_drop_legacy_metadata_tables",
-	} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("expected migration logs to contain %q, got:\n%s", want, content)
+	if err := createSchemaMigrationsTable(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, CURRENT_TIMESTAMP)", lastPreBaselineVersion).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := Run(db); err != nil {
+			t.Fatalf("Run: %v", err)
 		}
+	}
+	if got := appliedVersions(t, db); !reflect.DeepEqual(got, []string{lastPreBaselineVersion, baselineVersion}) {
+		t.Fatalf("applied versions = %v", got)
+	}
+	if strings.Count(logs.String(), "schema baseline adopted") != 1 {
+		t.Fatalf("expected the baseline to be adopted once, logs:\n%s", logs.String())
 	}
 }
 
-func TestRunSchemaMigrationLogsErrors(t *testing.T) {
-	logs := captureMigrationLogs(t, slog.LevelInfo)
-	db, err := gorm.Open(sqlite.Open(testSQLiteDSN(filepath.Join(t.TempDir(), "app.db"))), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	defer closeOpenedDatabase(t, db)
-	if err := db.Exec("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at DATETIME NOT NULL)").Error; err != nil {
-		t.Fatalf("create schema_migrations: %v", err)
-	}
-
-	err = runSchemaMigration(db, databaseMigration{
-		version: "test_failure",
-		run: func(*gorm.DB) error {
-			return fmt.Errorf("boom")
-		},
-	})
-	if err == nil {
-		t.Fatal("expected migration error")
-	}
-
-	content := logs.String()
-	for _, want := range []string{
-		"level=INFO",
-		"msg=\"schema migration started\"",
-		"version=test_failure",
-		"level=ERROR",
-		"msg=\"schema migration failed\"",
-		"error=boom",
+func TestRunRefusesDatabaseThatPredatesBaseline(t *testing.T) {
+	for name, ledger := range map[string][]string{
+		"no ledger":      nil,
+		"partial ledger": {"20260907_add_usage_accounting_fields"},
+		"empty ledger":   {},
 	} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("expected migration error logs to contain %q, got:\n%s", want, content)
+		t.Run(name, func(t *testing.T) {
+			db := openTestDatabase(t)
+			if ledger != nil {
+				if err := createSchemaMigrationsTable(db); err != nil {
+					t.Fatal(err)
+				}
+				for _, version := range ledger {
+					if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, CURRENT_TIMESTAMP)", version).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			err := Run(db)
+			if !errors.Is(err, ErrPredatesBaseline) || !strings.Contains(err.Error(), lastPreBaselineVersion) {
+				t.Fatalf("expected ErrPredatesBaseline naming %s, got %v", lastPreBaselineVersion, err)
+			}
+			if got := appliedVersions(t, db); reflect.DeepEqual(got, []string{baselineVersion}) {
+				t.Fatalf("refused database must not record the baseline, got %v", got)
+			}
+		})
+	}
+}
+
+func TestRunSchemaMigrationAppliesOnceAndRecordsVersion(t *testing.T) {
+	db := openTestDatabase(t)
+	if err := createSchemaMigrationsTable(db); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	migration := databaseMigration{version: "29990101_test", run: func(tx *gorm.DB) error {
+		runs++
+		return tx.Exec("CREATE TABLE migrated (id INTEGER PRIMARY KEY)").Error
+	}}
+	for range 2 {
+		if err := runSchemaMigration(db, migration); err != nil {
+			t.Fatalf("runSchemaMigration: %v", err)
 		}
+	}
+	if runs != 1 || !db.Migrator().HasTable("migrated") {
+		t.Fatalf("expected one applied run, got runs=%d", runs)
+	}
+	if got := appliedVersions(t, db); !reflect.DeepEqual(got, []string{"29990101_test"}) {
+		t.Fatalf("applied versions = %v", got)
+	}
+}
+
+func TestRunSchemaMigrationRollsBackAndLogsErrors(t *testing.T) {
+	db := openTestDatabase(t)
+	logs := captureMigrationLogs(t, slog.LevelError)
+	if err := createSchemaMigrationsTable(db); err != nil {
+		t.Fatal(err)
+	}
+	migration := databaseMigration{version: "29990101_failing", run: func(tx *gorm.DB) error {
+		if err := tx.Exec("CREATE TABLE partial (id INTEGER PRIMARY KEY)").Error; err != nil {
+			return err
+		}
+		return errors.New("boom")
+	}}
+	err := runSchemaMigration(db, migration)
+	if err == nil || !strings.Contains(err.Error(), "run schema migration 29990101_failing: boom") {
+		t.Fatalf("expected wrapped migration error, got %v", err)
+	}
+	if db.Migrator().HasTable("partial") || len(appliedVersions(t, db)) != 0 {
+		t.Fatal("expected the failed migration to roll back")
+	}
+	if !strings.Contains(logs.String(), `msg="schema migration failed"`) || !strings.Contains(logs.String(), "version=29990101_failing") {
+		t.Fatalf("expected an error log, got:\n%s", logs.String())
+	}
+}
+
+// TestMigrationsApplyToEveryExistingShape runs the baseline adoption and every
+// post-baseline migration against both schema shapes an existing deployment
+// can have: one created fresh from the entities and one upgraded through the
+// squashed migrations.
+func TestMigrationsApplyToEveryExistingShape(t *testing.T) {
+	for name, fixture := range map[string]string{
+		"fresh":    filepath.Join("..", "testdata", "fresh_schema.sql"),
+		"upgraded": filepath.Join("testdata", "upgraded_schema.sql"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := openShapeDatabase(t, fixture)
+			for range 2 {
+				if err := Run(db); err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+			}
+			want := []string{lastPreBaselineVersion, baselineVersion}
+			for _, migration := range orderedMigrations() {
+				want = append(want, migration.version)
+			}
+			sort.Strings(want)
+			if got := appliedVersions(t, db); !reflect.DeepEqual(got, want) {
+				t.Fatalf("applied versions = %v, want %v", got, want)
+			}
+		})
 	}
 }
