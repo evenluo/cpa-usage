@@ -654,6 +654,19 @@ export interface PricingEntry {
   cache_write_price_per_1m: number | null
   /** Null keeps 1h-TTL cache-write input at the cache-write rate. */
   cache_write_1h_price_per_1m: number | null
+  /** Rates for attempts billed at the priority (OpenAI "Fast") tier. On save, null clears them. */
+  priority: ServiceTierPrices | null
+  /** Rates for attempts billed at the flex tier. On save, null clears them. */
+  flex: ServiceTierPrices | null
+}
+
+/** Optional per-1M rates of one service tier; each null keeps the standard rate. */
+export interface ServiceTierPrices {
+  prompt_price_per_1m: number | null
+  completion_price_per_1m: number | null
+  cache_price_per_1m: number | null
+  /** Null keeps the standard cache-write rate, then the tier prompt rate. */
+  cache_write_price_per_1m: number | null
 }
 
 export interface PricingPayload {

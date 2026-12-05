@@ -2,7 +2,10 @@ import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useReferenceDataWorkbench, type UseReferenceDataWorkbenchResult } from "@/features/reference-data/use-reference-data-workbench"
+import type { PricingEntry } from "@/types/api"
 import { ReferencePage } from "./reference.lazy"
+
+const emptyTierDrafts = { priorityPrompt: "", priorityCompletion: "", priorityCache: "", priorityCacheWrite: "", flexPrompt: "", flexCompletion: "", flexCache: "", flexCacheWrite: "" }
 
 vi.mock("@tanstack/react-router", () => ({
   createLazyFileRoute: () => (config: unknown) => config,
@@ -41,7 +44,7 @@ function workbenchResult(overrides: Partial<UseReferenceDataWorkbenchResult> = {
     clearEdit: vi.fn(),
     models: ["gpt-5"],
     pricingMap: new Map(),
-    getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "" })),
+    getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })),
     updateDraft: vi.fn(),
     saveRate: vi.fn(),
     savingModel: null,
@@ -182,5 +185,34 @@ describe("ReferencePage read states", () => {
     expect(screen.queryByText("Couldn't load cost rates")).not.toBeInTheDocument()
     expect(screen.getByText("Agent API Key")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument()
+  })
+})
+
+describe("ReferencePage service tier rates", () => {
+  it("reveals tier inputs on demand and routes edits to the tier draft field", async () => {
+    const user = userEvent.setup()
+    const updateDraft = vi.fn()
+    vi.mocked(useReferenceDataWorkbench).mockReturnValue(workbenchResult({ updateDraft }))
+    render(<ReferencePage />)
+
+    expect(screen.queryByLabelText("Priority prompt")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Service tier rates" }))
+    await user.type(screen.getByLabelText("Flex completion"), "5")
+    expect(updateDraft).toHaveBeenCalledWith("gpt-5", "flexCompletion", "5")
+  })
+
+  it("opens tier inputs when a tier rate is stored and keeps them open while the draft is cleared", () => {
+    const stored: PricingEntry = {
+      model: "gpt-5", prompt_price_per_1m: 1, completion_price_per_1m: 2, cache_price_per_1m: 0.1,
+      cache_write_price_per_1m: null, cache_write_1h_price_per_1m: null,
+      priority: { prompt_price_per_1m: 2, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
+      flex: null,
+    }
+    vi.mocked(useReferenceDataWorkbench).mockReturnValue(workbenchResult({
+      pricingMap: new Map([["gpt-5", stored]]),
+      getDraft: vi.fn(() => ({ prompt: "1", completion: "2", cache: "0.1", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })),
+    }))
+    render(<ReferencePage />)
+    expect(screen.getByLabelText("Priority prompt")).toHaveValue(null)
   })
 })

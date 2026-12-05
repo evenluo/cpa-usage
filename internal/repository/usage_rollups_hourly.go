@@ -23,6 +23,7 @@ type hourlyUsageRollupKey struct {
 	AuthType       string
 	AuthIndex      string
 	APIKeyIdentity string
+	PricingTier    string
 }
 
 // RebuildUsageRollupsForEvents rebuilds every hourly bucket touched by the given raw events.
@@ -95,7 +96,7 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 	now := time.Now().UTC()
 	result := db.Exec(`
 		INSERT INTO usage_rollups_hourly (
-			bucket_start, provider, model, auth_type, auth_index, api_key_identity,
+			bucket_start, provider, model, auth_type, auth_index, api_key_identity, pricing_tier,
 			request_count, success_count, failure_count,
 			accounting_absent_attempts, accounting_valid_attempts,
 			accounting_valid_complete_attempts, accounting_valid_inconsistent_attempts,
@@ -116,6 +117,7 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 			rollup_auth_type,
 			rollup_auth_index,
 			rollup_api_key_identity,
+			rollup_pricing_tier,
 			COUNT(*) AS request_count,
 			SUM(CASE WHEN failed THEN 0 ELSE 1 END) AS success_count,
 			SUM(CASE WHEN failed THEN 1 ELSE 0 END) AS failure_count,
@@ -167,11 +169,12 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 					WHEN TRIM(auth_type, @trim_space) = 'apikey' AND substr(TRIM(source, @trim_space), 1, 3) = 'sk-' THEN TRIM(source, @trim_space)
 					ELSE ''
 				END AS rollup_api_key_identity,
+				`+pricingTierSQLExpression("usage_events")+` AS rollup_pricing_tier,
 				usage_events.*
 			FROM usage_events
 			WHERE timestamp >= @start AND timestamp < @end
 		) AS normalized_events
-		GROUP BY rollup_bucket_start, rollup_provider, rollup_model, rollup_auth_type, rollup_auth_index, rollup_api_key_identity
+		GROUP BY rollup_bucket_start, rollup_provider, rollup_model, rollup_auth_type, rollup_auth_index, rollup_api_key_identity, rollup_pricing_tier
 	`,
 		sql.Named("trim_space", sqliteTrimSpaceCharacters),
 		sql.Named("now", now),
@@ -233,6 +236,7 @@ func incrementUsageRollupsForEvents(db *gorm.DB, events []entities.UsageEvent) e
 		Columns: []clause.Column{
 			{Name: "bucket_start"}, {Name: "provider"}, {Name: "model"},
 			{Name: "auth_type"}, {Name: "auth_index"}, {Name: "api_key_identity"},
+			{Name: "pricing_tier"},
 		},
 		DoUpdates: clause.Assignments(assignments),
 	}
@@ -277,6 +281,7 @@ func buildUsageRollupsForBuckets(bucketList []time.Time, events []entities.Usage
 			AuthType:       strings.TrimSpace(event.AuthType),
 			AuthIndex:      strings.TrimSpace(event.AuthIndex),
 			APIKeyIdentity: usageEventAPIKeyIdentity(event),
+			PricingTier:    UsageEventPricingTier(event),
 		}
 		rollup := rollupsByKey[key]
 		if rollup == nil {
@@ -287,6 +292,7 @@ func buildUsageRollupsForBuckets(bucketList []time.Time, events []entities.Usage
 				AuthType:       key.AuthType,
 				AuthIndex:      key.AuthIndex,
 				APIKeyIdentity: key.APIKeyIdentity,
+				PricingTier:    key.PricingTier,
 			}
 			rollupsByKey[key] = rollup
 		}

@@ -17,7 +17,7 @@ The calculated spend derived from token usage and local model pricing.
 _Avoid_: Price
 
 **Cost Rate**:
-A user-maintained model unit rate used to calculate **Cost** from token usage.
+A user-maintained model unit rate used to calculate **Cost** from token usage. Optional priority and flex rates apply to attempts billed at those service tiers.
 _Avoid_: Price, pricing entry
 
 **Cache Read Share**:

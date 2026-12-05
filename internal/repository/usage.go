@@ -52,21 +52,14 @@ func calculateUsageEventCost(event entities.UsageEvent, pricing entities.ModelPr
 	cachedTokens := optionalInt64Value(facts.Input.CacheReadTokens)
 	cacheWriteTokens := optionalInt64Value(facts.Input.CacheWriteTokens)
 	cacheWrite1hTokens := optionalInt64Value(event.CacheWrite1hTokens)
-	cacheWriteRate := pricing.PromptPricePer1M
-	if pricing.CacheWritePricePer1M != nil {
-		cacheWriteRate = *pricing.CacheWritePricePer1M
-	}
-	cacheWrite1hRate := cacheWriteRate
-	if pricing.CacheWrite1hPricePer1M != nil {
-		cacheWrite1hRate = *pricing.CacheWrite1hPricePer1M
-	}
+	rates := resolvePricingTierRates(pricing, UsageEventPricingTier(event))
 	// Mirrors analyticsCostSQLExpression term for term so raw Go, raw SQL and
 	// rollup SQL reads agree.
-	return (float64(promptTokens)/1_000_000.0)*pricing.PromptPricePer1M +
-		(float64(completionTokens)/1_000_000.0)*pricing.CompletionPricePer1M +
-		(float64(cachedTokens)/1_000_000.0)*pricing.CachePricePer1M +
-		(float64(cacheWriteTokens)/1_000_000.0)*(cacheWriteRate-pricing.PromptPricePer1M) +
-		(float64(cacheWrite1hTokens)/1_000_000.0)*(cacheWrite1hRate-cacheWriteRate)
+	return (float64(promptTokens)/1_000_000.0)*rates.prompt +
+		(float64(completionTokens)/1_000_000.0)*rates.completion +
+		(float64(cachedTokens)/1_000_000.0)*rates.cache +
+		(float64(cacheWriteTokens)/1_000_000.0)*(rates.cacheWrite-rates.prompt) +
+		(float64(cacheWrite1hTokens)/1_000_000.0)*(rates.cacheWrite1h-rates.cacheWrite)
 }
 
 func usageEventHasCompleteAccounting(event entities.UsageEvent) bool {

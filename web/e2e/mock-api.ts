@@ -188,6 +188,8 @@ const pricingPayload = {
       cache_price_per_1m: 0.5,
       cache_write_price_per_1m: null,
       cache_write_1h_price_per_1m: null,
+      priority: { prompt_price_per_1m: null, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
+      flex: { prompt_price_per_1m: null, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
     },
   ],
 }

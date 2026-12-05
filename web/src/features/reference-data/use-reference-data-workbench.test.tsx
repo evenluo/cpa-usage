@@ -7,6 +7,8 @@ import type { APIKeyAliasTarget, KeyIdentity, PricingEntry } from "@/types/api"
 import { normalizeAccountKeyRows, normalizeAPIKeyRows } from "./model"
 import { useReferenceDataWorkbench } from "./use-reference-data-workbench"
 
+const emptyTierDrafts = { priorityPrompt: "", priorityCompletion: "", priorityCache: "", priorityCacheWrite: "", flexPrompt: "", flexCompletion: "", flexCache: "", flexCacheWrite: "" }
+
 vi.mock("@/components/providers/toast-provider", () => ({
   useToast: vi.fn(),
 }))
@@ -72,6 +74,8 @@ const configuredPricing: PricingEntry = {
   cache_price_per_1m: 0.5,
   cache_write_price_per_1m: null,
   cache_write_1h_price_per_1m: null,
+  priority: null,
+  flex: null,
 }
 
 const toast = {
@@ -374,11 +378,11 @@ describe("useReferenceDataWorkbench", () => {
     savePricing.mutateAsync.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("rate failed"))
     const { result } = renderHook(() => useReferenceDataWorkbench())
 
-    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "" })
+    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
     act(() => {
       result.current.updateDraft("configured-model", "prompt", "3")
     })
-    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "3", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "" })
+    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "3", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
 
     await act(async () => {
       await result.current.saveRate("configured-model")
@@ -390,6 +394,8 @@ describe("useReferenceDataWorkbench", () => {
       cache_price_per_1m: 0.5,
       cache_write_price_per_1m: null,
       cache_write_1h_price_per_1m: null,
+      priority: null,
+      flex: null,
     })
     expect(toast.success).toHaveBeenCalledWith("configured-model cost rate saved")
     expect(result.current.savingModel).toBeNull()

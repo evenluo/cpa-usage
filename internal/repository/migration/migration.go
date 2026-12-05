@@ -46,6 +46,7 @@ const (
 	migrationAddUsageUpstreamObservationFields      = "20261205_add_usage_upstream_observation_fields"
 	migrationAddUsageIdentityCredentialError        = "20261205_add_usage_identity_credential_error"
 	migrationCreateCPAInstanceBindings              = "20261205_create_cpa_instance_bindings"
+	migrationAddServiceTierPricing                  = "20261205_add_service_tier_pricing"
 )
 
 type schemaMigration struct {
@@ -136,6 +137,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationAddUsageUpstreamObservationFields, run: addUsageUpstreamObservationFieldsMigration},
 		{version: migrationAddUsageIdentityCredentialError, run: addUsageIdentityCredentialErrorMigration},
 		{version: migrationCreateCPAInstanceBindings, run: createCPAInstanceBindingsMigration},
+		{version: migrationAddServiceTierPricing, run: addServiceTierPricingMigration},
 	}
 }
 

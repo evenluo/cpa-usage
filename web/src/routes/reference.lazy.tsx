@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { createLazyFileRoute } from "@tanstack/react-router"
 import { Check, Pencil, Search, Trash2, X } from "lucide-react"
 import { RateInput } from "@/components/reference/rate-input"
@@ -6,7 +7,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { KEY_ALIAS_SCOPES } from "@/features/reference-data/model"
+import {
+  hasStoredServiceTierRates,
+  KEY_ALIAS_SCOPES,
+  SERVICE_TIER_RATE_FIELDS,
+  SERVICE_TIERS,
+  serviceTierDraftField,
+} from "@/features/reference-data/model"
 import { useReferenceDataWorkbench } from "@/features/reference-data/use-reference-data-workbench"
 import { formatCompact, formatCost, formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -46,6 +53,7 @@ export function ReferencePage() {
     saveRate,
     savingModel,
   } = useReferenceDataWorkbench()
+  const [tierRatesOpen, setTierRatesOpen] = useState<Record<string, boolean>>({})
 
   return (
     <div className="animate-slide-up mx-auto max-w-7xl space-y-6">
@@ -238,43 +246,75 @@ export function ReferencePage() {
               models.map((model) => {
                 const draft = getDraft(model)
                 const configured = pricingMap.has(model)
+                const showTierRates = tierRatesOpen[model] ?? hasStoredServiceTierRates(pricingMap.get(model))
                 return (
-                  <div
-                    key={model}
-                    className="grid items-end gap-3 rounded-lg border border-border p-3 md:grid-cols-[1fr_repeat(5,104px)_auto]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{model}</p>
-                      <Badge variant={configured ? "green" : "amber"} className="mt-1 text-[10px]">
-                        {configured ? "Configured" : "Missing rate"}
-                      </Badge>
+                  <div key={model} className="space-y-3 rounded-lg border border-border p-3">
+                    <div className="grid items-end gap-3 md:grid-cols-[1fr_repeat(5,104px)_auto]">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{model}</p>
+                        <Badge variant={configured ? "green" : "amber"} className="mt-1 text-[10px]">
+                          {configured ? "Configured" : "Missing rate"}
+                        </Badge>
+                      </div>
+                      <RateInput label="Prompt" value={draft.prompt} onChange={(value) => updateDraft(model, "prompt", value)} />
+                      <RateInput label="Completion" value={draft.completion} onChange={(value) => updateDraft(model, "completion", value)} />
+                      <RateInput label="Cache" value={draft.cache} onChange={(value) => updateDraft(model, "cache", value)} />
+                      <RateInput
+                        label="Cache write"
+                        value={draft.cacheWrite}
+                        placeholder="= Prompt"
+                        title="Optional rate for cache-write input. Empty keeps the prompt rate."
+                        onChange={(value) => updateDraft(model, "cacheWrite", value)}
+                      />
+                      <RateInput
+                        label="Cache write 1h"
+                        value={draft.cacheWrite1h}
+                        placeholder="= Cache write"
+                        title="Optional rate for 1-hour TTL cache writes. Empty keeps the cache-write rate. 30m and 12h TTL writes use the cache-write rate."
+                        onChange={(value) => updateDraft(model, "cacheWrite1h", value)}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9"
+                        disabled={savingModel === model}
+                        onClick={() => void saveRate(model)}
+                      >
+                        Save
+                      </Button>
                     </div>
-                    <RateInput label="Prompt" value={draft.prompt} onChange={(value) => updateDraft(model, "prompt", value)} />
-                    <RateInput label="Completion" value={draft.completion} onChange={(value) => updateDraft(model, "completion", value)} />
-                    <RateInput label="Cache" value={draft.cache} onChange={(value) => updateDraft(model, "cache", value)} />
-                    <RateInput
-                      label="Cache write"
-                      value={draft.cacheWrite}
-                      placeholder="= Prompt"
-                      title="Optional rate for cache-write input. Empty keeps the prompt rate."
-                      onChange={(value) => updateDraft(model, "cacheWrite", value)}
-                    />
-                    <RateInput
-                      label="Cache write 1h"
-                      value={draft.cacheWrite1h}
-                      placeholder="= Cache write"
-                      title="Optional rate for 1-hour TTL cache writes. Empty keeps the cache-write rate. 30m and 12h TTL writes use the cache-write rate."
-                      onChange={(value) => updateDraft(model, "cacheWrite1h", value)}
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9"
-                      disabled={savingModel === model}
-                      onClick={() => void saveRate(model)}
-                    >
-                      Save
-                    </Button>
+                    <div>
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                        aria-expanded={showTierRates}
+                        onClick={() => setTierRatesOpen((open) => ({ ...open, [model]: !showTierRates }))}
+                      >
+                        {showTierRates ? "Hide service tier rates" : "Service tier rates"}
+                      </button>
+                      {showTierRates ? (
+                        <div className="mt-2 space-y-2">
+                          {SERVICE_TIERS.map((tier) => (
+                            <div key={tier.value} className="grid items-end gap-3 md:grid-cols-[1fr_repeat(4,104px)]">
+                              <p className="text-xs text-muted-foreground">{tier.label} <span className="hidden md:inline">· {tier.description}</span></p>
+                              {SERVICE_TIER_RATE_FIELDS.map((field) => {
+                                const key = serviceTierDraftField(tier.value, field.suffix)
+                                return (
+                                  <RateInput
+                                    key={key}
+                                    label={`${tier.label} ${field.label.toLowerCase()}`}
+                                    value={draft[key]}
+                                    placeholder={field.placeholder}
+                                    title={field.title(tier.label)}
+                                    onChange={(value) => updateDraft(model, key, value)}
+                                  />
+                                )
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 )
               })
