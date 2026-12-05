@@ -51,20 +51,26 @@ type SyncService struct {
 
 func NewSyncService(db *gorm.DB, cfg config.Config) *SyncService {
 	return NewSyncServiceWithOptions(db, SyncServiceOptions{
-		BaseURL: cfg.CPABaseURL,
-		Client:  cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify),
-		RedisQueue: cpa.NewRedisQueueClientWithOptions(cpa.RedisQueueOptions{
-			BaseURL:       cfg.CPABaseURL,
-			RedisAddr:     cfg.RedisQueueAddr,
-			ManagementKey: cfg.CPAManagementKey,
-			Timeout:       cfg.RequestTimeout,
-			QueueKey:      cfg.RedisQueueKey,
-			BatchSize:     cfg.RedisQueueBatchSize,
-			TLS:           cfg.RedisQueueTLS,
-			TLSSkipVerify: cfg.TLSSkipVerify,
-		}),
+		BaseURL:       cfg.CPABaseURL,
+		Client:        cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify),
+		RedisQueue:    cpa.NewRedisQueueClientWithOptions(RedisQueueOptionsFromConfig(cfg)),
 		RedisQueueKey: cfg.RedisQueueKey,
 	})
+}
+
+// RedisQueueOptionsFromConfig is shared by the LPOP drain and the SUBSCRIBE
+// runner so both reach the same CPA management data stream.
+func RedisQueueOptionsFromConfig(cfg config.Config) cpa.RedisQueueOptions {
+	return cpa.RedisQueueOptions{
+		BaseURL:       cfg.CPABaseURL,
+		RedisAddr:     cfg.RedisQueueAddr,
+		ManagementKey: cfg.CPAManagementKey,
+		Timeout:       cfg.RequestTimeout,
+		QueueKey:      cfg.RedisQueueKey,
+		BatchSize:     cfg.RedisQueueBatchSize,
+		TLS:           cfg.RedisQueueTLS,
+		TLSSkipVerify: cfg.TLSSkipVerify,
+	}
 }
 
 type SyncServiceOptions struct {
@@ -140,6 +146,21 @@ func (s *SyncService) PullRedisUsageInbox(ctx context.Context) (*servicedto.Redi
 		return nil, err
 	}
 	return s.intake.pull(ctx)
+}
+
+// AdmitCPASubscription 在每次建立 usage SUBSCRIBE 之前调用。
+// SyncService 本身没有额外的准入条件；应用装配层可以用装饰器加入实例校验等守卫。
+func (s *SyncService) AdmitCPASubscription(ctx context.Context) error {
+	return s.validate(syncMetadataOptional)
+}
+
+// PersistSubscribedRedisUsage 是订阅采集的落库阶段：把 SUBSCRIBE 推送的消息写入
+// redis_usage_inboxes，之后与 LPOP 拉取的行走同一个 Process 阶段。
+func (s *SyncService) PersistSubscribedRedisUsage(ctx context.Context, messages []string, receivedAt time.Time) (*servicedto.RedisInboxPullResult, error) {
+	if err := s.validate(syncMetadataOptional); err != nil {
+		return nil, err
+	}
+	return s.intake.persistSubscribed(messages, receivedAt)
 }
 
 // ProcessRedisUsageInbox 是 Redis 同步的本地处理阶段：只读取 pending/process_failed inbox 行并写入 usage_events。

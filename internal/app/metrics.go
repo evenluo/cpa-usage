@@ -17,6 +17,7 @@ type metricsSnapshotInput struct {
 	startedAt              time.Time
 	now                    time.Time
 	pollerStatus           *poller.Status
+	subscriptionStatus     *poller.SubscriptionStatus
 	rollupStatus           *repodto.RollupBackfillStatus
 	backupLastAt           time.Time
 	inboxPending           *int64
@@ -72,6 +73,10 @@ func buildMetricsSnapshot(input metricsSnapshotInput) map[string]any {
 		snapshot["poller_running"] = input.pollerStatus.Running
 		snapshot["poller_sync_running"] = input.pollerStatus.SyncRunning
 		snapshot["poller_last_status"] = input.pollerStatus.LastStatus
+	}
+	if input.subscriptionStatus != nil {
+		snapshot["redis_usage_subscription_state"] = input.subscriptionStatus.Usage
+		snapshot["redis_errors_subscription_state"] = input.subscriptionStatus.Errors
 	}
 	if input.rollupStatus != nil {
 		status := repodto.NormalizeRollupBackfillStatus(*input.rollupStatus)
@@ -169,6 +174,10 @@ func (a *App) MetricsSnapshot(ctx context.Context) (map[string]any, error) {
 			input.eventsProcessedBatches = &metrics.BatchesTotal
 			input.eventsLastProcessedAt = metrics.LastProcessedAt
 		}
+	}
+	if a.Subscriptions != nil {
+		subscriptionStatus := a.Subscriptions.Status()
+		input.subscriptionStatus = &subscriptionStatus
 	}
 	status, err := a.rollupBackfillReader.GetRollupBackfillStatus(ctx)
 	if err != nil {

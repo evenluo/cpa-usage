@@ -322,6 +322,10 @@ func readRESPValue(reader *bufio.Reader) (respValue, error) {
 	case '-':
 		line, err := readRESPLine(reader)
 		return respValue{err: line}, err
+	case ':':
+		// Integers only appear as pub/sub subscription counts; callers read them as text.
+		line, err := readRESPLine(reader)
+		return respValue{simple: line}, err
 	case '$':
 		return readRESPBulk(reader)
 	case '*':

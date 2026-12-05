@@ -46,6 +46,7 @@ type App struct {
 	Router            *gin.Engine
 	Server            *http.Server
 	Poller            Runner
+	Subscriptions     *poller.RedisSubscriptions
 	Maintenance       *StorageCleanupRunner
 	MetadataSync      *MetadataSyncRunner
 	BackupMaintenance *DatabaseBackupRunner
@@ -111,6 +112,16 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		IdleInterval: cfg.RedisQueueIdleInterval,
 		ErrorBackoff: cfg.RedisQueueErrorBackoff,
 	})
+	redisSubscriptions := poller.NewRedisSubscriptions(
+		cpa.NewRedisQueueClientWithOptions(service.RedisQueueOptionsFromConfig(cfg)),
+		syncService,
+		syncService,
+		poller.RedisSubscriptionsConfig{
+			BatchSize:    cfg.RedisQueueBatchSize,
+			RetryBackoff: time.Second,
+			MaxBackoff:   cfg.RedisQueueErrorBackoff * 6,
+		},
+	)
 	var backupMaintenance *DatabaseBackupRunner
 	if cfg.BackupEnabled {
 		sqlDB, err := db.DB()
@@ -162,6 +173,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		Config:               &cfg,
 		DB:                   db,
 		Poller:               backgroundPoller,
+		Subscriptions:        redisSubscriptions,
 		Maintenance:          NewStorageCleanupRunner(syncService),
 		MetadataSync:         NewMetadataSyncRunner(syncService, cfg.MetadataSyncInterval),
 		BackupMaintenance:    backupMaintenance,
@@ -291,7 +303,14 @@ func (a *App) startRuntime() (<-chan error, error) {
 }
 
 func (a *App) backgroundTasks(ctx context.Context) []func() {
-	tasks := make([]func(), 0, 5)
+	tasks := make([]func(), 0, 6)
+	if a.Subscriptions != nil {
+		tasks = append(tasks, func() {
+			if err := a.Subscriptions.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("cpa redis subscriptions stopped", "error", err)
+			}
+		})
+	}
 	if a.Poller != nil {
 		tasks = append(tasks, func() {
 			if err := a.Poller.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

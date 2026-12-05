@@ -56,6 +56,7 @@ type usageIdentityResponse struct {
 	AuthRenewal                *entities.AuthRenewalObservation       `json:"auth_renewal,omitempty"`
 	PassiveQuota               *passiveQuotaObservationResponse       `json:"passive_quota,omitempty"`
 	PassiveModelQuotas         []passiveModelQuotaObservationResponse `json:"passive_model_quotas,omitempty"`
+	CredentialError            *entities.CredentialErrorObservation   `json:"credential_error,omitempty"`
 	TotalRequests              int64                                  `json:"total_requests"`
 	SuccessCount               int64                                  `json:"success_count"`
 	FailureCount               int64                                  `json:"failure_count"`
@@ -465,6 +466,7 @@ func mapUsageIdentityResponse(item entities.UsageIdentity, aliases map[service.U
 		AuthRenewal:                item.AuthRenewal,
 		PassiveQuota:               passiveQuota,
 		PassiveModelQuotas:         passiveModelQuotas,
+		CredentialError:            item.CredentialError,
 		TotalRequests:              item.TotalRequests,
 		SuccessCount:               item.SuccessCount,
 		FailureCount:               item.FailureCount,
