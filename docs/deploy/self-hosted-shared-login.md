@@ -35,7 +35,7 @@ openssl rand -base64 48
 
 ## CPA Usage Compose
 
-The example compose fragment in `deploy/example/cpa-usage.cutover.compose.yml` expects:
+The Dokploy compose file `deploy/dokploy/cpa-usage.compose.yml` expects:
 
 ```bash
 export CPA_USAGE_LOGIN_PASSWORD='<redacted>'

@@ -51,10 +51,9 @@ Use the right documentation layer:
 - `docs/project/`: repository-wide project contract and layout ownership.
 - `docs/design/`: current product or implementation designs that are narrower than an ADR.
 - `docs/deploy/`: deployment runbooks and environment-specific operational guidance.
-- `docs/prd/`: PRD artifacts and product planning history.
 - `docs/agents/`: AI workflow and issue-tracker instructions.
 
-Historical evidence can remain in design, PRD, deploy, or verification reports, but it must not override a current SoT document. If current facts move, update the SoT and leave old reports as dated evidence.
+Historical evidence can remain in design, deploy, or verification reports, but it must not override a current SoT document. If current facts move, update the SoT and leave old reports as dated evidence.
 
 ## Verification Policy
 

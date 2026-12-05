@@ -1,6 +1,6 @@
 # CPA Usage
 
-[![Verify](https://github.com/evenluo/cpa-usage/actions/workflows/verify.yml/badge.svg)](https://github.com/evenluo/cpa-usage/actions/workflows/verify.yml)
+[![Release](https://github.com/evenluo/cpa-usage/actions/workflows/release.yml/badge.svg)](https://github.com/evenluo/cpa-usage/actions/workflows/release.yml)
 [![Latest tag](https://img.shields.io/github/v/tag/evenluo/cpa-usage?sort=semver)](https://github.com/evenluo/cpa-usage/tags)
 [![License: MIT](https://img.shields.io/github/license/evenluo/cpa-usage)](LICENSE)
 [![Security](https://img.shields.io/badge/security-policy-2ea44f)](SECURITY.md)
@@ -90,7 +90,6 @@ For Dokploy, this repository owns only the independent `cpa-usage` Compose app. 
 Deployment docs:
 
 - [Dokploy release chain](docs/deploy/dokploy-release.md)
-- [Self-hosted cutover runbook](docs/deploy/self-hosted-cutover-runbook.md)
 - [Self-hosted shared login](docs/deploy/self-hosted-shared-login.md)
 
 For Dokploy, set environment-specific values in Dokploy, not in git:

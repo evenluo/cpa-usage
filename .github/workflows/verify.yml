@@ -1,10 +1,9 @@
 name: Verify
 
+# main is verified by release.yml (make verify) before it deploys, so this
+# workflow only runs on pull requests.
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 jobs:
   verify:
