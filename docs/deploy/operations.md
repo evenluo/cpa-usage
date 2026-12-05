@@ -6,19 +6,11 @@ Recurring operator procedures for a running CPA Usage deployment. Release and de
 
 CPA Usage has no built-in backup. Back up the data volume at the platform level, for example with a scheduled volume backup in Dokploy, or by copying the SQLite file while the container is stopped. Installations upgraded from a version that had the built-in backup still have a `backups/` folder in the data volume; nothing prunes it anymore and it can be deleted by hand. Leftover `BACKUP_*` environment variables are ignored.
 
-## Correct existing cache-column constraints
+## Schema baseline
 
-Some existing installations have `usage_events.cache_read_tokens` and `cache_creation_tokens` declared `NOT NULL DEFAULT 0`. Accounting v2 intake leaves these archival scalar fields absent and writes canonical buckets instead. Such installations reject otherwise valid messages with `NOT NULL constraint failed: usage_events.cache_read_tokens` (or `cache_creation_tokens`), then mark them `discarded` after five processing failures. A healthy process does not establish successful ingestion.
+The migrations written before 2026-12-05 were squashed into a schema baseline. A fresh database is created from the current entities; an existing database that applied every pre-baseline migration (its `schema_migrations` ledger holds `20261205_add_service_tier_pricing`) is adopted onto the baseline at startup. A database that never got that far fails to start with `database predates the 2026-12 schema baseline`. To upgrade it, start an image built on or before 2026-12-05 once so the old migrations finish, then deploy the current image.
 
-The forward migration `20260907_make_usage_event_cache_columns_nullable` corrects these two columns to the existing nullable entity contract. It preserves historical values, event IDs, indexes, triggers, table constraints and the autoincrement high-water mark in the existing migration transaction. Already-nullable databases need no table rebuild. This is a compatible schema correction; it does not change canonical accounting, infer historical tokens, or upgrade CPA.
-
-For an affected installation:
-
-1. Take a coherent SQLite backup outside the live volume, restrict its permissions, and verify `PRAGMA integrity_check` before releasing the correction through the existing release chain.
-2. Verify the exact deployed consumer image and migration ledger, check both columns have `notnull = 0` in `PRAGMA table_info(usage_events)`, and confirm new v2 attempts reach `usage_events` with valid canonical facts.
-3. Before recovery, take another coherent backup and record the exact retained inbox IDs for this constraint failure. Confirm their persisted JSON still contains the supported v2 envelope. Do not reset unrelated `discarded` or `decode_failed` rows.
-4. In one operator-controlled transaction, return only those identified constraint-failure rows that remain `discarded` to `pending`, reset their processing attempt count and error, and let the existing consumer process them. Preserve each row's ID, payload and `popped_at`; these own deterministic replay and the `redis-inbox:<id>` event key. No producer queue pop is needed for recovery.
-5. Match every selected ID to its canonical usage event, check affected hourly aggregates and authenticated dashboard reads, and confirm fresh traffic continues to ingest without this failure. Failure rows are retained for only seven days; a deployment alone does not retry discarded rows. Records no longer present in the inbox or a verified backup cannot be reconstructed by this procedure.
+New schema changes go through `internal/repository/migration`; `TestFreshSchemaMatchesGolden` fails when the entities change without a matching migration.
 
 ## Seed Model Pricing
 

@@ -87,7 +87,6 @@ verify-frontend:
 benchmark-cpa-data-surface:
 	GOMAXPROCS=1 go test ./internal/service -run '^$$' -bench='^(BenchmarkReplaySafeRedisUsageMessage|BenchmarkRedisUsageInboxBatchEndToEnd)$$' -benchmem -count=3 -benchtime=1x
 	GOMAXPROCS=1 go test ./internal/repository -run '^TestRequestEvidenceQueryPlansAvoidFullScans$$' -bench='^(BenchmarkListUsageEventsHighCardinalityCombinedFilters|BenchmarkInsertUsageEventsAttemptAmplification)$$' -benchmem -count=3 -benchtime=1x
-	GOMAXPROCS=1 go test ./internal/repository/migration -run '^$$' -bench='^BenchmarkAddUsageAttemptFieldsMigrationHighCardinality$$' -benchmem -count=3 -benchtime=1x
 	npm --prefix $(WEB_DIR) run bench:live-capacity
 	npm --prefix $(WEB_DIR) run perf:bundle
 	$(MAKE) ensure-frontend-embed-dir

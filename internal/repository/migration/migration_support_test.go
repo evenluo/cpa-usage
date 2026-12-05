@@ -3,53 +3,34 @@ package migration
 import (
 	"bytes"
 	"log/slog"
-	"strings"
+	"path/filepath"
 	"testing"
 
-	"cpa-usage/internal/entities"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-func findUsageIdentity(t *testing.T, identities []entities.UsageIdentity, authType entities.UsageIdentityAuthType, identity string) entities.UsageIdentity {
+func openTestDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
-	for _, usageIdentity := range identities {
-		if usageIdentity.AuthType == authType && usageIdentity.Identity == identity {
-			return usageIdentity
-		}
-	}
-	t.Fatalf("usage identity auth_type=%d identity=%q not found in %+v", authType, identity, identities)
-	return entities.UsageIdentity{}
-}
-
-func loadUsageIdentity(t *testing.T, db *gorm.DB, authType entities.UsageIdentityAuthType, identity string) entities.UsageIdentity {
-	t.Helper()
-	var usageIdentity entities.UsageIdentity
-	if err := db.Where("auth_type = ? AND identity = ?", authType, identity).First(&usageIdentity).Error; err != nil {
-		t.Fatalf("load usage identity auth_type=%d identity=%q: %v", authType, identity, err)
-	}
-	return usageIdentity
-}
-
-func countUsageIdentities(t *testing.T, db *gorm.DB, authType entities.UsageIdentityAuthType, identity string) int64 {
-	t.Helper()
-	var count int64
-	if err := db.Model(&entities.UsageIdentity{}).Where("auth_type = ? AND identity = ?", authType, identity).Count(&count).Error; err != nil {
-		t.Fatalf("count usage identity auth_type=%d identity=%q: %v", authType, identity, err)
-	}
-	return count
-}
-
-func openMigratedDatabase(t *testing.T, dbPath string) *gorm.DB {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(testSQLiteDSN(dbPath)), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "migration.db")), &gorm.Config{})
 	if err != nil {
-		t.Fatalf("open migrated database: %v", err)
+		t.Fatalf("open database: %v", err)
 	}
-	if err := Run(db); err != nil {
-		t.Fatalf("Run returned error: %v", err)
-	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
 	return db
+}
+
+func appliedVersions(t *testing.T, db *gorm.DB) []string {
+	t.Helper()
+	var versions []string
+	if err := db.Table("schema_migrations").Order("version asc").Pluck("version", &versions).Error; err != nil {
+		t.Fatalf("load schema migrations: %v", err)
+	}
+	return versions
 }
 
 func captureMigrationLogs(t *testing.T, level slog.Level) *bytes.Buffer {
@@ -57,27 +38,6 @@ func captureMigrationLogs(t *testing.T, level slog.Level) *bytes.Buffer {
 	var logs bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: level})))
-	t.Cleanup(func() {
-		slog.SetDefault(previous)
-	})
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	return &logs
-}
-
-func closeOpenedDatabase(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("get sql database: %v", err)
-	}
-	if err := sqlDB.Close(); err != nil {
-		t.Fatalf("close database: %v", err)
-	}
-}
-
-func testSQLiteDSN(path string) string {
-	trimmed := strings.TrimSpace(path)
-	if strings.Contains(trimmed, "?") {
-		return trimmed
-	}
-	return trimmed + "?_busy_timeout=5000&_foreign_keys=on"
 }
