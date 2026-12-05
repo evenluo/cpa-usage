@@ -23,7 +23,7 @@ Describe the smallest useful behavior or documentation change.
 
 ## Compatibility impact
 
-Call out any expected impact on API contracts, SQLite data, CPA queue behavior, pricing semantics, auth/session, backup, update checks, Docker deployment, or frontend navigation.
+Call out any expected impact on API contracts, SQLite data, CPA queue behavior, pricing semantics, auth/session, Docker deployment, or frontend navigation.
 
 ## Docs SoT impact
 

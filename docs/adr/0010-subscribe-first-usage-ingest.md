@@ -14,7 +14,7 @@ CPA's Redis-compatible management stream offers two ways to read usage records: 
 - Every (re)subscribe on either channel first calls `AdmitCPASubscription`, where the CPA instance guard (server-id check, delivered with the v8 management API migration) refuses a stream from the wrong CPA. Without that guard it only validates the service.
 - An authentication failure backs off straight to the maximum interval, so a rotated management key does not hasten CPA's per-IP ban.
 - The CPA `errors` channel is subscribed on its own connection. It has no queue, so events published while disconnected are gone; they are point-in-time evidence, not a ledger. See [credential error events](../design/cpa-data-contract.md#credential-error-events).
-- `/metrics` reports `redis_usage_subscription_state` and `redis_errors_subscription_state` (`connecting`, `subscribed`, `disconnected`, `refused`, `unsupported`, `stopped`).
+- `GET /api/v1/status` reports `ingestion.usage_subscription_state` and `ingestion.errors_subscription_state` (`connecting`, `subscribed`, `disconnected`, `refused`, `unsupported`, `stopped`).
 
 ## Operator guidance
 

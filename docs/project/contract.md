@@ -9,7 +9,7 @@ Current SoT: this file
 
 CPA Usage is a human-readable usage dashboard on top of CPA usage data. The product helps operators understand aggregate usage, cost, request health, time patterns, and supporting request evidence without turning the repository into a general CPA administration console.
 
-The repository inherits the CPA usage keeper backend foundation for CPA queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, backup, update checks, and Docker-friendly deployment. Changes must preserve that foundation unless an issue, PRD, or ADR explicitly changes the boundary.
+The repository inherits the CPA usage keeper backend foundation for CPA queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, and Docker-friendly deployment. Changes must preserve that foundation unless an issue, PRD, or ADR explicitly changes the boundary.
 
 ## Domain Doc Reading Order
 
@@ -28,7 +28,7 @@ Do not add fallback behavior, compatibility branches, old-path support, or defen
 
 When a change affects externally observable behavior, explicitly state the compatibility decision:
 
-- Compatible: existing API contracts, SQLite data semantics, CPA queue behavior, pricing semantics, auth/session behavior, backup behavior, update checks, Docker deployment, and frontend navigation continue to work as before.
+- Compatible: existing API contracts, SQLite data semantics, CPA queue behavior, pricing semantics, auth/session behavior, Docker deployment, and frontend navigation continue to work as before.
 - Incompatible: the affected behavior changes intentionally, and the PR explains the impacted users, operators, or automation.
 - Pending confirmation: the impact cannot be proven from the repository alone, and the PR states the exact unknown.
 

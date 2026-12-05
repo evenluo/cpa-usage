@@ -36,7 +36,7 @@ make verify-frontend
 
 ## Compatibility impact
 
-Call out any suspected impact on Usage Intelligence, Reference Data, Operations Console, API contracts, SQLite persistence, CPA queue behavior, pricing semantics, auth/session, backup, update checks, Docker deployment, or frontend navigation.
+Call out any suspected impact on Usage Intelligence, Reference Data, Operations Console, API contracts, SQLite persistence, CPA queue behavior, pricing semantics, auth/session, Docker deployment, or frontend navigation.
 
 ## Docs SoT impact
 
