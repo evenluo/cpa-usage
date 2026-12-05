@@ -41,5 +41,9 @@ jobs:
       - name: Verify backend
         run: make verify-backend
 
+      - name: Compile CPA contract drift check
+        # The weekly cpa-contract workflow runs it; this only keeps it compiling.
+        run: go vet -tags cpacontract ./internal/service
+
       - name: Verify frontend
         run: make verify-frontend

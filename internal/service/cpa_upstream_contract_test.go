@@ -15,6 +15,7 @@ package service
 // version or quality vocabulary changes.
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,33 +26,51 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
-// cpaProducerDirs hold the CPA types that marshal a usage queue message.
-var cpaProducerDirs = []string{
-	"internal/redisqueue",
-	"sdk/cliproxy/usage",
+// cpaProducerPackages maps CPA source directories to their package names.
+// The queue message root lives in redisqueue; it references the usage package
+// through the coreusage import.
+var cpaProducerPackages = map[string]string{
+	"internal/redisqueue": "redisqueue",
+	"sdk/cliproxy/usage":  "usage",
 }
 
+const (
+	cpaQueueRootPackage = "redisqueue"
+	cpaQueueRootType    = "queuedUsageDetail"
+	cpaUsageImportName  = "coreusage"
+)
+
 type cpaProducerSource struct {
-	jsonFields map[string]bool
-	constants  map[string]string
+	// fields maps a dotted JSON path of the queue message to its JSON kind.
+	fields    map[string]string
+	constants map[string]string
 }
 
 func TestCPAUpstreamQueueFieldsStillProduced(t *testing.T) {
 	src := loadCPAProducerSource(t)
+	consumed := consumedJSONFields(reflect.TypeOf(queuedUsageDetail{}))
+	if len(consumed) == 0 {
+		t.Fatal("decoder exposes no JSON fields; the reflection walk is broken")
+	}
 
-	var missing []string
-	for _, name := range consumedJSONFields(reflect.TypeOf(queuedUsageDetail{})) {
-		if !src.jsonFields[name] {
-			missing = append(missing, name)
+	var problems []string
+	for _, path := range sortedKeys(consumed) {
+		want := consumed[path]
+		got, ok := src.fields[path]
+		switch {
+		case !ok:
+			problems = append(problems, path+" (no longer produced)")
+		case got != want && got != "unknown":
+			problems = append(problems, fmt.Sprintf("%s (CPA %s, decoder %s)", path, got, want))
 		}
 	}
-	if len(missing) > 0 {
-		t.Fatalf("CPA no longer produces usage fields our decoder reads: %s", strings.Join(missing, ", "))
+	if len(problems) > 0 {
+		t.Fatalf("CPA queue message drifted from the decoder: %s", strings.Join(problems, ", "))
 	}
 }
-
 func TestCPAUpstreamAccountingVersionUnchanged(t *testing.T) {
 	src := loadCPAProducerSource(t)
 
@@ -88,9 +107,10 @@ func loadCPAProducerSource(t *testing.T) cpaProducerSource {
 	if root == "" {
 		t.Skip("CPA_SOURCE_DIR not set")
 	}
-	src := cpaProducerSource{jsonFields: map[string]bool{}, constants: map[string]string{}}
+	structs := map[string]*ast.StructType{}
+	src := cpaProducerSource{fields: map[string]string{}, constants: map[string]string{}}
 	fset := token.NewFileSet()
-	for _, dir := range cpaProducerDirs {
+	for dir, pkg := range cpaProducerPackages {
 		files, err := filepath.Glob(filepath.Join(root, dir, "*.go"))
 		if err != nil {
 			t.Fatalf("list %s: %v", dir, err)
@@ -106,39 +126,35 @@ func loadCPAProducerSource(t *testing.T) cpaProducerSource {
 			if err != nil {
 				t.Fatalf("parse %s: %v", path, err)
 			}
-			collectCPAProducerFacts(file, src)
+			collectCPAProducerFacts(file, pkg, structs, src.constants)
 		}
 	}
+	rootStruct, ok := structs[cpaQueueRootPackage+"."+cpaQueueRootType]
+	if !ok {
+		t.Fatalf("CPA %s.%s not found; the queue producer moved", cpaQueueRootPackage, cpaQueueRootType)
+	}
+	walkCPAStruct(rootStruct, cpaQueueRootPackage, "", structs, src.fields, map[*ast.StructType]bool{})
 	return src
 }
 
-func collectCPAProducerFacts(file *ast.File, src cpaProducerSource) {
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.StructType:
-			for _, field := range n.Fields.List {
-				if field.Tag == nil {
+func collectCPAProducerFacts(file *ast.File, pkg string, structs map[string]*ast.StructType, constants map[string]string) {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			switch sp := spec.(type) {
+			case *ast.TypeSpec:
+				if st, ok := sp.Type.(*ast.StructType); ok {
+					structs[pkg+"."+sp.Name.Name] = st
+				}
+			case *ast.ValueSpec:
+				if gen.Tok != token.CONST || len(sp.Names) != len(sp.Values) {
 					continue
 				}
-				tag, err := strconv.Unquote(field.Tag.Value)
-				if err != nil {
-					continue
-				}
-				if name := jsonFieldName(reflect.StructTag(tag)); name != "" {
-					src.jsonFields[name] = true
-				}
-			}
-		case *ast.GenDecl:
-			if n.Tok != token.CONST {
-				return true
-			}
-			for _, spec := range n.Specs {
-				value, ok := spec.(*ast.ValueSpec)
-				if !ok || len(value.Names) != len(value.Values) {
-					continue
-				}
-				for i, ident := range value.Names {
-					lit, ok := value.Values[i].(*ast.BasicLit)
+				for i, ident := range sp.Names {
+					lit, ok := sp.Values[i].(*ast.BasicLit)
 					if !ok {
 						continue
 					}
@@ -148,47 +164,150 @@ func collectCPAProducerFacts(file *ast.File, src cpaProducerSource) {
 							text = unquoted
 						}
 					}
-					src.constants[ident.Name] = text
+					constants[ident.Name] = text
 				}
 			}
 		}
-		return true
-	})
+	}
 }
 
-// consumedJSONFields lists every JSON key the decoder reads, following
-// embedded and nested structs.
-func consumedJSONFields(typ reflect.Type) []string {
-	seen := map[string]bool{}
-	var walk func(reflect.Type)
-	walk = func(t reflect.Type) {
-		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
-			t = t.Elem()
+// walkCPAStruct records the dotted JSON path and JSON kind of every field the
+// CPA queue message marshals, following embedded and nested structs.
+func walkCPAStruct(st *ast.StructType, pkg, prefix string, structs map[string]*ast.StructType, out map[string]string, visiting map[*ast.StructType]bool) {
+	if visiting[st] {
+		return
+	}
+	visiting[st] = true
+	defer delete(visiting, st)
+	for _, field := range st.Fields.List {
+		name := ""
+		if field.Tag != nil {
+			if tag, err := strconv.Unquote(field.Tag.Value); err == nil {
+				name = jsonFieldName(reflect.StructTag(tag))
+			}
 		}
-		if t.Kind() != reflect.Struct || t.PkgPath() == "time" {
-			return
+		kind, nested, nestedPkg := cpaFieldKind(field.Type, pkg, structs)
+		if len(field.Names) == 0 && name == "" {
+			if nested != nil {
+				walkCPAStruct(nested, nestedPkg, prefix, structs, out, visiting)
+			}
+			continue
 		}
+		if name == "" {
+			continue
+		}
+		path := prefix + name
+		out[path] = kind
+		if nested != nil {
+			walkCPAStruct(nested, nestedPkg, path+".", structs, out, visiting)
+		}
+	}
+}
+
+// cpaFieldKind maps a CPA field type expression to its JSON kind and, for
+// structs (also behind pointers or slices), the struct to descend into.
+func cpaFieldKind(expr ast.Expr, pkg string, structs map[string]*ast.StructType) (string, *ast.StructType, string) {
+	switch e := expr.(type) {
+	case *ast.StarExpr:
+		return cpaFieldKind(e.X, pkg, structs)
+	case *ast.ArrayType:
+		_, nested, nestedPkg := cpaFieldKind(e.Elt, pkg, structs)
+		return "array", nested, nestedPkg
+	case *ast.MapType:
+		return "object", nil, ""
+	case *ast.StructType:
+		return "object", e, pkg
+	case *ast.Ident:
+		switch e.Name {
+		case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64":
+			return "number", nil, ""
+		case "string":
+			return "string", nil, ""
+		case "bool":
+			return "bool", nil, ""
+		}
+		if st, ok := structs[pkg+"."+e.Name]; ok {
+			return "object", st, pkg
+		}
+	case *ast.SelectorExpr:
+		if x, ok := e.X.(*ast.Ident); ok {
+			switch {
+			case x.Name == "time" && e.Sel.Name == "Time":
+				return "string", nil, ""
+			case x.Name == "http" && e.Sel.Name == "Header":
+				return "object", nil, ""
+			case x.Name == cpaUsageImportName:
+				if st, ok := structs["usage."+e.Sel.Name]; ok {
+					return "object", st, "usage"
+				}
+			}
+		}
+	}
+	// Named non-struct types (e.g. string-based enums) are not resolved.
+	return "unknown", nil, ""
+}
+
+// consumedJSONFields maps every dotted JSON path the decoder reads to its
+// JSON kind, following embedded and nested structs.
+func consumedJSONFields(typ reflect.Type) map[string]string {
+	out := map[string]string{}
+	var walk func(t reflect.Type, prefix string)
+	walk = func(t reflect.Type, prefix string) {
 		for i := 0; i < t.NumField(); i++ {
 			field := t.Field(i)
 			name := jsonFieldName(field.Tag)
+			ft := field.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
 			if field.Anonymous && name == "" {
-				walk(field.Type)
+				if ft.Kind() == reflect.Struct {
+					walk(ft, prefix)
+				}
 				continue
 			}
 			if name == "" {
 				continue
 			}
-			seen[name] = true
-			walk(field.Type)
+			path := prefix + name
+			out[path] = goJSONKind(ft)
+			if ft.Kind() == reflect.Struct && ft != reflect.TypeOf(time.Time{}) {
+				walk(ft, path+".")
+			}
 		}
 	}
-	walk(typ)
-	names := make([]string, 0, len(seen))
-	for name := range seen {
-		names = append(names, name)
+	walk(typ, "")
+	return out
+}
+
+func goJSONKind(t reflect.Type) string {
+	if t == reflect.TypeOf(time.Time{}) {
+		return "string"
 	}
-	sort.Strings(names)
-	return names
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return "number"
+	case reflect.String:
+		return "string"
+	case reflect.Bool:
+		return "bool"
+	case reflect.Slice, reflect.Array:
+		return "array"
+	case reflect.Struct, reflect.Map:
+		return "object"
+	}
+	return "unknown"
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func jsonFieldName(tag reflect.StructTag) string {

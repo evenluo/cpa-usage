@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       cpa_ref:
-        description: CPA tag or commit to check (default: latest release)
+        description: "CPA tag or full commit SHA to check (default: latest release)"
         required: false
 
 permissions:
@@ -35,15 +35,19 @@ jobs:
           CPA_REF: ${{ inputs.cpa_ref }}
         run: |
           ref="${CPA_REF:-$(gh api repos/router-for-me/CLIProxyAPI/releases/latest --jq .tag_name)}"
-          pinned="$(grep -oE 'pinned to CPA v[0-9]+\.[0-9]+\.[0-9]+' docs/design/cpa-data-contract.md | head -1 | sed 's/pinned to CPA //')"
+          if ! [[ "$ref" =~ ^v[0-9]+(\.[0-9]+)*$ || "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::CPA ref must be a vX.Y.Z tag or a full commit SHA, got '$ref'"
+            exit 1
+          fi
+          pinned="$(grep -oE 'pinned to CPA v[0-9]+\.[0-9]+\.[0-9]+' docs/design/cpa-data-contract.md | head -1 | sed 's/pinned to CPA //' || true)"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           {
             echo "### CPA contract"
             echo "- Checked CPA: \`$ref\`"
             echo "- Pinned contract: \`${pinned:-unknown}\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$ref" != "$pinned" ]; then
-            echo "::notice::CPA $ref is newer than the pinned contract ${pinned:-unknown}; review the release before bumping the pin."
+          if [ -z "$CPA_REF" ] && [ "$ref" != "$pinned" ]; then
+            echo "::notice::Latest CPA release $ref differs from the pinned contract ${pinned:-unknown}; review the release before bumping the pin."
           fi
 
       - name: Fetch CPA source
@@ -51,7 +55,7 @@ jobs:
           CPA_REF: ${{ steps.cpa.outputs.ref }}
         run: |
           git init -q "$RUNNER_TEMP/cpa"
-          git -C "$RUNNER_TEMP/cpa" fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPI.git "$CPA_REF"
+          git -C "$RUNNER_TEMP/cpa" fetch -q --depth 1 -- https://github.com/router-for-me/CLIProxyAPI.git "$CPA_REF"
           git -C "$RUNNER_TEMP/cpa" checkout -q FETCH_HEAD
           echo "- Commit: \`$(git -C "$RUNNER_TEMP/cpa" rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
 
