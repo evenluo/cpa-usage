@@ -86,6 +86,13 @@ describe("Operations CPA instance guard", () => {
     expect(onConfirm).toHaveBeenLastCalledWith("bbbbbbbb-2222")
   })
 
+  it("offers only keeping the binding when the answering CPA has no identity", () => {
+    render(<CPAInstanceMismatchBanner instance={{ state: "mismatch", bound_server_id: "aaaaaaaa-1111" }} isPending={false} onConfirm={vi.fn()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent("without server identity")
+    expect(screen.getByRole("button", { name: "Keep aaaaaaaa and retry" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Switch to/ })).not.toBeInTheDocument()
+  })
+
   it("explains an unverifiable older CPA without claiming a mismatch", () => {
     render(<CPAInstanceIdentity instance={{ state: "unsupported" }} isLoading={false} isError={false} />)
     expect(screen.getByText("Not verifiable")).toBeInTheDocument()
@@ -106,6 +113,11 @@ describe("Operations live concurrency", () => {
     expect(screen.getByText("4")).toBeInTheDocument()
     expect(screen.getByText("Oldest running 30s")).toBeInTheDocument()
     expect(screen.getByRole("list", { name: "In-flight requests by provider" })).toHaveTextContent("claude3")
+  })
+
+  it("says ingestion is paused on an instance mismatch", () => {
+    render(<LiveConcurrency isLoading={false} isError now={now} isInstanceMismatch payload={undefined} />)
+    expect(screen.getByText("Paused: a different CPA instance is answering.")).toBeInTheDocument()
   })
 
   it("keeps an older CPA distinct from zero concurrency", () => {

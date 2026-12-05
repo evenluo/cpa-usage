@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/providers/toast-provider"
 import { useAuth, useLogout } from "@/hooks/useAuth"
 import { useManualSync, useMetrics, useStatus } from "@/hooks/useStatus"
+import { ApiError } from "@/lib/api"
 import { formatDate } from "@/lib/format"
 import { deriveIngestionObservations } from "@/features/operations/ingestion-observations"
 import {
@@ -148,7 +149,7 @@ export function CPAInstanceMismatchBanner({ instance, isPending, onConfirm }: {
   onConfirm: (serverID: string) => void
 }) {
   const [confirmingSwitch, setConfirmingSwitch] = useState(false)
-  if (instance?.state !== "mismatch" || !instance.bound_server_id || !instance.observed_server_id) {
+  if (instance?.state !== "mismatch" || !instance.bound_server_id) {
     return null
   }
   const observed = instance.observed_server_id
@@ -161,11 +162,12 @@ export function CPAInstanceMismatchBanner({ instance, isPending, onConfirm }: {
         A different CPA instance is answering
       </p>
       <p className="mt-2 text-xs text-muted-foreground">
-        This database belongs to CPA <ServerIDText serverID={bound} />, but CPA <ServerIDText serverID={observed} /> responded
+        This database belongs to CPA <ServerIDText serverID={bound} />, but{" "}
+        {observed ? <>CPA <ServerIDText serverID={observed} /></> : "a CPA without server identity (before v8.1.0)"} responded
         {instance.mismatch_at ? ` at ${formatDate(instance.mismatch_at)}` : ""}. Usage ingestion and CPA reads are paused so
         the two instances' data is not mixed.
       </p>
-      {confirmingSwitch ? (
+      {confirmingSwitch && observed ? (
         <div className="mt-3 space-y-2">
           <p className="text-xs text-red-700">
             Switching keeps existing history and records new usage from <ServerIDText serverID={observed} /> into the same
@@ -185,9 +187,11 @@ export function CPAInstanceMismatchBanner({ instance, isPending, onConfirm }: {
           <Button size="sm" variant="outline" disabled={isPending} onClick={() => onConfirm(bound)}>
             Keep {shortServerID(bound)} and retry
           </Button>
-          <Button size="sm" variant="outline" disabled={isPending} onClick={() => setConfirmingSwitch(true)}>
-            Switch to {shortServerID(observed)}
-          </Button>
+          {observed ? (
+            <Button size="sm" variant="outline" disabled={isPending} onClick={() => setConfirmingSwitch(true)}>
+              Switch to {shortServerID(observed)}
+            </Button>
+          ) : null}
         </div>
       )}
     </div>
@@ -220,6 +224,10 @@ export function CPAInstanceIdentity({ instance, isLoading, isError }: {
   )
 }
 
+function isInstanceMismatchError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409
+}
+
 function useNow(intervalMs: number): Date {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -229,14 +237,21 @@ function useNow(intervalMs: number): Date {
   return now
 }
 
-export function LiveConcurrency({ payload, isLoading, isError, now }: {
+export function LiveConcurrency({ payload, isLoading, isError, isInstanceMismatch = false, now: fixedNow }: {
   payload?: CPAInFlightPayload
   isLoading: boolean
   isError: boolean
-  now: Date
+  isInstanceMismatch?: boolean
+  /** Fixed clock for tests; the card otherwise ticks once a second on its own. */
+  now?: Date
 }) {
+  const tickingNow = useNow(1_000)
+  const now = fixedNow ?? tickingNow
   if (isLoading) {
     return <Skeleton className="h-24 w-full" />
+  }
+  if (isInstanceMismatch) {
+    return <p className="text-xs text-muted-foreground">Paused: a different CPA instance is answering.</p>
   }
   if (isError || !payload) {
     return <p className="text-xs text-muted-foreground">Couldn't read in-flight requests from CPA.</p>
@@ -286,7 +301,6 @@ function OperationsPage() {
   const cpaInstance = useCPAInstance()
   const cpaInFlight = useCPAInFlight()
   const confirmBinding = useConfirmCPAInstanceBinding()
-  const now = useNow(1_000)
 
   return (
     <div className="animate-slide-up mx-auto max-w-7xl space-y-6">
@@ -301,7 +315,12 @@ function OperationsPage() {
         isPending={confirmBinding.isPending}
         onConfirm={(serverID) =>
           confirmBinding.mutate(serverID, {
-            onSuccess: () => toast.success("CPA instance binding updated"),
+            onSuccess: () =>
+              toast.success(
+                serverID === cpaInstance.data?.bound_server_id
+                  ? "Kept current binding; retrying with that instance"
+                  : "Switched binding to the new CPA instance",
+              ),
             onError: (err: Error) => toast.error(err.message || "Couldn't update CPA instance binding"),
           })
         }
@@ -391,7 +410,7 @@ function OperationsPage() {
                 payload={cpaInFlight.data}
                 isLoading={cpaInFlight.isLoading}
                 isError={cpaInFlight.isError}
-                now={now}
+                isInstanceMismatch={cpaInstance.data?.state === "mismatch" || isInstanceMismatchError(cpaInFlight.error)}
               />
             </CardContent>
           </Card>

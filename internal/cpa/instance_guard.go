@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -12,10 +13,6 @@ import (
 // ServerIDHeader is set by CPA >= v8.1.0 on every authenticated management
 // response and names the instance that produced it.
 const ServerIDHeader = "X-CPA-SERVER-ID"
-
-// instanceProbeInterval bounds how often ingestion re-reads the server ID. The
-// Redis data stream carries no identity, so this probe is its only evidence.
-const instanceProbeInterval = 15 * time.Second
 
 // ErrInstanceMismatch means CPA answered with a server ID other than the one
 // this database is bound to. Data from it must not be stored until an operator
@@ -36,8 +33,9 @@ const (
 	InstanceStateVerified InstanceState = "verified"
 	// InstanceStateUnsupported: CPA has no server identity (< v8.1.0); nothing is enforced.
 	InstanceStateUnsupported InstanceState = "unsupported"
-	// InstanceStateMismatch: a different instance answered; ingestion and CPA
-	// reads stay blocked until an operator chooses a binding.
+	// InstanceStateMismatch: a different instance answered, or a CPA without
+	// server identity answered after a binding exists; ingestion and CPA
+	// requests stay blocked until an operator chooses a binding.
 	InstanceStateMismatch InstanceState = "mismatch"
 )
 
@@ -83,7 +81,6 @@ type InstanceGuard struct {
 	observed       string
 	lastVerifiedAt time.Time
 	mismatchAt     time.Time
-	lastProbeAt    time.Time
 	lastProbeError string
 }
 
@@ -110,14 +107,16 @@ func NewInstanceGuard(ctx context.Context, store InstanceBindingStore, prober se
 func (g *InstanceGuard) AdmitResponse(ctx context.Context, serverID string) error {
 	serverID = strings.TrimSpace(serverID)
 	if g == nil || serverID == "" {
-		return g.blockedError()
+		return g.Blocked()
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.admitLocked(ctx, serverID)
 }
 
-func (g *InstanceGuard) blockedError() error {
+// Blocked returns ErrInstanceMismatch while a mismatch is latched; callers
+// check it before sending any request to CPA.
+func (g *InstanceGuard) Blocked() error {
 	if g == nil {
 		return nil
 	}
@@ -145,10 +144,7 @@ func (g *InstanceGuard) admitLocked(ctx context.Context, serverID string) error 
 		g.binding = binding
 	}
 	if serverID != g.binding.ServerID {
-		g.state = InstanceStateMismatch
-		g.observed = serverID
-		g.mismatchAt = now
-		return g.mismatchErrorLocked()
+		return g.latchMismatchLocked(serverID)
 	}
 	g.state = InstanceStateVerified
 	g.observed = serverID
@@ -157,28 +153,36 @@ func (g *InstanceGuard) admitLocked(ctx context.Context, serverID string) error 
 }
 
 func (g *InstanceGuard) mismatchErrorLocked() error {
-	return fmt.Errorf("%w: bound to %s, observed %s", ErrInstanceMismatch, g.binding.ServerID, g.observed)
+	observed := g.observed
+	if observed == "" {
+		observed = "a CPA without server identity"
+	}
+	return fmt.Errorf("%w: bound to %s, observed %s", ErrInstanceMismatch, g.binding.ServerID, observed)
 }
 
-// VerifyBeforeIngest re-reads the server ID at most every instanceProbeInterval
-// and returns ErrInstanceMismatch while a mismatch is latched. A failed probe is
+func (g *InstanceGuard) latchMismatchLocked(observed string) error {
+	if g.state != InstanceStateMismatch {
+		g.mismatchAt = g.now().UTC()
+		slog.Error("cpa instance mismatch: usage ingestion and CPA requests paused until an operator confirms the binding",
+			"bound_server_id", g.binding.ServerID, "observed_server_id", observed)
+	}
+	g.state = InstanceStateMismatch
+	g.observed = observed
+	return g.mismatchErrorLocked()
+}
+
+// VerifyBeforeIngest re-reads the server ID before every pull from the Redis
+// data stream, which carries no identity itself; a pull is destructive, so a
+// stale verdict could move another instance's records into the local inbox.
+// It returns ErrInstanceMismatch while a mismatch is latched. A failed probe is
 // recorded but does not block: it is not evidence of a different instance.
 func (g *InstanceGuard) VerifyBeforeIngest(ctx context.Context) error {
 	if g == nil {
 		return nil
 	}
-	g.mu.Lock()
-	if g.state == InstanceStateMismatch {
-		err := g.mismatchErrorLocked()
-		g.mu.Unlock()
+	if err := g.Blocked(); err != nil || g.prober == nil {
 		return err
 	}
-	if g.prober == nil || (!g.lastProbeAt.IsZero() && g.now().Sub(g.lastProbeAt) < instanceProbeInterval) {
-		g.mu.Unlock()
-		return nil
-	}
-	g.lastProbeAt = g.now()
-	g.mu.Unlock()
 
 	serverID, supported, err := g.prober.FetchServerID(ctx)
 
@@ -190,9 +194,12 @@ func (g *InstanceGuard) VerifyBeforeIngest(ctx context.Context) error {
 	}
 	g.lastProbeError = ""
 	if !supported {
-		if g.state != InstanceStateMismatch {
-			g.state = InstanceStateUnsupported
+		if g.binding.ServerID != "" {
+			// The bound instance had an identity; a CPA without one answering
+			// now cannot be shown to be the same deployment.
+			return g.latchMismatchLocked("")
 		}
+		g.state = InstanceStateUnsupported
 		return nil
 	}
 	return g.admitLocked(ctx, serverID)
@@ -205,7 +212,7 @@ func (g *InstanceGuard) ConfirmBinding(ctx context.Context, serverID string) (In
 	serverID = strings.TrimSpace(serverID)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if serverID == "" || (serverID != g.binding.ServerID && serverID != g.observed) {
+	if g.state != InstanceStateMismatch || serverID == "" || (serverID != g.binding.ServerID && serverID != g.observed) {
 		return g.statusLocked(), ErrInstanceBindingConflict
 	}
 	if serverID != g.binding.ServerID {
@@ -216,8 +223,8 @@ func (g *InstanceGuard) ConfirmBinding(ctx context.Context, serverID string) (In
 		g.binding = binding
 	}
 	g.state = InstanceStatePending
+	g.observed = ""
 	g.mismatchAt = time.Time{}
-	g.lastProbeAt = time.Time{}
 	return g.statusLocked(), nil
 }
 

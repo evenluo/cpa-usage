@@ -8,12 +8,14 @@ One CPA Usage database holds the usage and metadata of exactly one CPA instance.
 ## Binding
 
 - The first server ID observed after start-up, from a management response or the probe, is persisted in the singleton `cpa_instance_bindings` row. An upgraded database binds on its first observation; history recorded before that is not attributed retroactively.
-- Every successful response from the guarded CPA client is admitted before its body is decoded. A mismatching header makes the call fail with `cpa instance mismatch`, so metadata sync, account toggles, quota calls, model support and pricing reads never write another instance's data.
-- The Redis data stream carries no identity. Before each queue pull the guard re-reads the server ID at most every 15 seconds and refuses the pull on a mismatch. Rows already in the local inbox were admitted when pulled and keep processing. A `REDIS_QUEUE_ADDR` that points somewhere other than `CPA_BASE_URL` can only be verified through the HTTP side; operators should keep both on the same instance.
+- Every response from the guarded CPA client, including error responses such as a "config node not set" 404, is admitted before its status or body is interpreted. A mismatching header makes the call fail with `cpa instance mismatch`, so metadata sync, quota, model support and pricing reads never store another instance's data, and another instance's empty config never replaces this database's identities.
+- While a mismatch is latched the client sends no request at all, so writes such as account toggles and quota API calls cannot reach the other instance.
+- The Redis data stream carries no identity. Because a pull is destructive, the guard re-reads the server ID before every queue pull and refuses the pull on a mismatch. Rows already in the local inbox were admitted when pulled and keep processing. A `REDIS_QUEUE_ADDR` that points somewhere other than `CPA_BASE_URL` can only be verified through the HTTP side; operators should keep both on the same instance.
 
 ## Evidence rules
 
-- Only a positive mismatch blocks. A response without the header (CPA < v8.1.0, or `/v1/models`), a 404 from the server-ID route, or a failed probe is not evidence of a different instance. The page reports these as *Not verifiable* or *Checking*, and ingestion continues.
+- Only a positive mismatch blocks. A response without the header (CPA < v8.1.0, or `/v1/models`) or a failed probe is not evidence of a different instance; the page reports *Checking* and ingestion continues.
+- A database that is not yet bound accepts a CPA without server identity (*Not verifiable*). Once a binding exists, a CPA that has no server-ID route (gin's plain-text 404) is treated as a mismatch: the bound instance had an identity, so an unidentifiable instance answering cannot be shown to be the same deployment. A disabled management surface (CPA Home mode or management turned off) answers an empty 404 and is reported as an error, not as an older CPA.
 - A mismatch latches: even if the bound instance answers again, nothing is admitted until an operator decides. Alternating instances behind one address must not interleave into one database.
 - In-flight counts are read through the same guarded client; they are a live observation and are not stored.
 
@@ -24,4 +26,9 @@ The Operations page shows the bound and observed IDs. `POST /api/v1/cpa/instance
 - the **bound** ID keeps the binding, clears the latch and resumes once that instance answers again;
 - the **observed** ID rebinds this database to the new instance. Existing history stays; new usage from the new instance is recorded into the same database. Use this only when it is the same deployment with a new identity.
 
-Any other ID returns 409, which protects against a stale page. CPA regenerates an ephemeral server ID on every restart when its config file cannot be written; such a deployment will show a mismatch after each CPA restart until its config is made writable or the operator rebinds.
+Any other ID, or a request while no mismatch is latched, returns 409, which protects against a stale page. When the answering CPA has no identity, only keeping the binding is offered.
+
+## Compatibility impact
+
+- Pre-v8.1.0 CPA: unchanged behaviour until a binding exists; nothing is enforced.
+- While a mismatch is latched, usage is not pulled. CPA expires queued usage after `redis-usage-queue-retention-seconds` (default 60 s), so records produced by the answering instance during the pause can be lost. That is intended for a genuinely different instance; for a legitimate identity change the operator should resolve the banner promptly. A latch is logged at error level. CPA regenerates an ephemeral server ID on every restart when its config file cannot be written (for example a read-only config mount); such a deployment will show a mismatch, and pause ingestion, after each CPA restart until its config is made writable, `server.server-id` is set explicitly, or the operator rebinds.

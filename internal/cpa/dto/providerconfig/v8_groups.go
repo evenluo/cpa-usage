@@ -32,7 +32,9 @@ func DecodeV8ProviderKeyGroups(raw json.RawMessage) ([]ProviderKeyConfig, error)
 			}
 			key.Name = ""
 			key.BaseURL = strings.TrimSpace(group.BaseURL)
-			if strings.TrimSpace(key.Prefix) == "" {
+			if !v8KeySetsField(rawKey, "prefix") {
+				// CPA inherits an omitted (or null) key field from the group; a key
+				// that sets prefix, even to "", overrides it.
 				key.Prefix = group.Prefix
 			}
 			configs = append(configs, key)
@@ -80,4 +82,13 @@ func decodeV8KeyGroups(raw json.RawMessage) ([]v8KeyGroup, error) {
 		return nil, fmt.Errorf("decode v8 key groups: %w", err)
 	}
 	return groups, nil
+}
+
+func v8KeySetsField(rawKey json.RawMessage, field string) bool {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rawKey, &fields); err != nil {
+		return false
+	}
+	value, ok := fields[field]
+	return ok && strings.TrimSpace(string(value)) != "null"
 }

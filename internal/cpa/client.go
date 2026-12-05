@@ -64,11 +64,17 @@ func isV8ConfigNodeMissing(err error) bool {
 	return json.Unmarshal(statusErr.body, &payload) == nil && payload.Error == "not_found"
 }
 
-// isManagementRouteMissing reports a 404 for a management route, used for
-// endpoints newer than the minimum supported CPA version.
+// ginRouteNotFoundBody is gin's default body for an unregistered route. CPA
+// answers a disabled management surface (Home mode, management off) with an
+// empty 404 instead, which must not be mistaken for an older CPA.
+const ginRouteNotFoundBody = "404 page not found"
+
+// isManagementRouteMissing reports that this CPA has no such route at all, used
+// for endpoints newer than the minimum supported CPA version.
 func isManagementRouteMissing(err error) bool {
 	var statusErr *managementStatusError
-	return errors.As(err, &statusErr) && statusErr.statusCode == http.StatusNotFound
+	return errors.As(err, &statusErr) && statusErr.statusCode == http.StatusNotFound &&
+		strings.TrimSpace(string(statusErr.body)) == ginRouteNotFoundBody
 }
 
 func (c *Client) doJSONRequest(ctx context.Context, path string, target any, kind string, configure func(*http.Request)) (int, []byte, error) {
@@ -81,6 +87,14 @@ func (c *Client) doJSONRequestWithBody(ctx context.Context, method string, path 
 	}
 	if c.baseURL == "" {
 		return 0, nil, fmt.Errorf("cpa base url is required")
+	}
+
+	if c.instanceGuard != nil {
+		// A latched mismatch stops requests before they are sent, so writes such
+		// as account toggles never reach the other instance.
+		if err := c.instanceGuard.Blocked(); err != nil {
+			return 0, nil, fmt.Errorf("%s: %w", kind, err)
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
@@ -102,13 +116,16 @@ func (c *Client) doJSONRequestWithBody(ctx context.Context, method string, path 
 		return resp.StatusCode, nil, fmt.Errorf("read %s response: %w", kind, err)
 	}
 
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return resp.StatusCode, responseBody, &managementStatusError{kind: kind, statusCode: resp.StatusCode, body: responseBody}
-	}
+	// Admit before interpreting the status: CPA sets the identity header on
+	// authenticated error responses too, and a "config node not set" 404 from
+	// another instance would otherwise read as an empty snapshot.
 	if c.instanceGuard != nil {
 		if err := c.instanceGuard.AdmitResponse(ctx, resp.Header.Get(ServerIDHeader)); err != nil {
 			return resp.StatusCode, nil, fmt.Errorf("%s: %w", kind, err)
 		}
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return resp.StatusCode, responseBody, &managementStatusError{kind: kind, statusCode: resp.StatusCode, body: responseBody}
 	}
 	if err := json.Unmarshal(responseBody, target); err != nil {
 		return resp.StatusCode, responseBody, fmt.Errorf("decode %s json: %w", kind, err)

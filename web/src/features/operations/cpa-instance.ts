@@ -19,14 +19,18 @@ export function deriveCPAInstanceObservation(instance?: CPAInstancePayload): CPA
     case "verified":
       return { label: "Verified", tone: "green", detail: "CPA identity matches this database" }
     case "mismatch":
-      return { label: "Different instance", tone: "red", detail: "Ingestion paused to avoid mixing data" }
+      return {
+        label: "Different instance",
+        tone: "red",
+        detail: instance.observed_server_id
+          ? "Ingestion paused to avoid mixing data"
+          : "A CPA without server identity answered; ingestion paused",
+      }
     case "unsupported":
       return {
         label: "Not verifiable",
         tone: "outline",
-        detail: instance.bound_server_id
-          ? "CPA no longer reports a server ID; not enforced"
-          : "CPA before v8.1.0 has no server ID; not enforced",
+        detail: "CPA before v8.1.0 has no server ID; not enforced",
       }
     case "pending":
       return {

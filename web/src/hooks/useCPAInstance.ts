@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { apiFetch } from "@/lib/api"
+import { ApiError, apiFetch } from "@/lib/api"
 import type { CPAInFlightPayload, CPAInstancePayload } from "@/types/api"
 
 export const CPA_INSTANCE_QUERY_KEY = ["cpa", "instance"] as const
@@ -18,9 +18,21 @@ export function useCPAInstance() {
 }
 
 export function useCPAInFlight() {
+  const qc = useQueryClient()
   return useQuery({
     queryKey: CPA_IN_FLIGHT_QUERY_KEY,
-    queryFn: () => apiFetch<CPAInFlightPayload>("/cpa/in-flight"),
+    queryFn: async () => {
+      try {
+        return await apiFetch<CPAInFlightPayload>("/cpa/in-flight")
+      } catch (error) {
+        // 409 means the instance guard latched; refresh the banner right away
+        // instead of waiting for the slower instance poll.
+        if (error instanceof ApiError && error.status === 409) {
+          qc.invalidateQueries({ queryKey: CPA_INSTANCE_QUERY_KEY })
+        }
+        throw error
+      }
+    },
     refetchInterval: CPA_IN_FLIGHT_REFRESH_MS,
     refetchIntervalInBackground: false,
     staleTime: 0,

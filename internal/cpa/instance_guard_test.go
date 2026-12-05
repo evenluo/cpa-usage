@@ -129,33 +129,32 @@ func TestInstanceGuardKeepBindingResumesWhenBoundInstanceAnswers(t *testing.T) {
 	}
 }
 
-func TestInstanceGuardVerifyBeforeIngestProbesAtInterval(t *testing.T) {
+func TestInstanceGuardVerifyBeforeIngestProbesEveryPull(t *testing.T) {
 	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "instance-a"}, found: true}
 	prober := &scriptedServerIDProber{serverID: "instance-a", supported: true}
-	guard, now := newTestGuard(t, store, prober)
+	guard, _ := newTestGuard(t, store, prober)
 
 	for range 3 {
 		if err := guard.VerifyBeforeIngest(context.Background()); err != nil {
 			t.Fatalf("verify: %v", err)
 		}
 	}
-	if prober.calls != 1 {
-		t.Fatalf("expected one probe within the interval, got %d", prober.calls)
+	if prober.calls != 3 {
+		t.Fatalf("a destructive pull must be preceded by a fresh probe, got %d probes", prober.calls)
 	}
-	*now = now.Add(instanceProbeInterval)
 	prober.serverID = "instance-b"
 	if err := guard.VerifyBeforeIngest(context.Background()); !errors.Is(err, ErrInstanceMismatch) {
-		t.Fatalf("expected mismatch after interval, got %v", err)
+		t.Fatalf("expected mismatch, got %v", err)
 	}
-	if err := guard.VerifyBeforeIngest(context.Background()); !errors.Is(err, ErrInstanceMismatch) || prober.calls != 2 {
+	if err := guard.VerifyBeforeIngest(context.Background()); !errors.Is(err, ErrInstanceMismatch) || prober.calls != 4 {
 		t.Fatalf("latched mismatch should block without probing, err=%v calls=%d", err, prober.calls)
 	}
 }
 
 func TestInstanceGuardVerifyBeforeIngestDoesNotBlockWithoutEvidence(t *testing.T) {
-	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "instance-a"}, found: true}
+	store := &memoryInstanceBindingStore{}
 	prober := &scriptedServerIDProber{err: errors.New("connection refused")}
-	guard, now := newTestGuard(t, store, prober)
+	guard, _ := newTestGuard(t, store, prober)
 
 	if err := guard.VerifyBeforeIngest(context.Background()); err != nil {
 		t.Fatalf("probe failure must not block ingestion: %v", err)
@@ -164,13 +163,40 @@ func TestInstanceGuardVerifyBeforeIngestDoesNotBlockWithoutEvidence(t *testing.T
 		t.Fatal("probe failure should be visible in status")
 	}
 
-	*now = now.Add(instanceProbeInterval)
 	prober.err = nil
 	prober.supported = false
 	if err := guard.VerifyBeforeIngest(context.Background()); err != nil {
-		t.Fatalf("older CPA must not block ingestion: %v", err)
+		t.Fatalf("an unbound database must accept an older CPA: %v", err)
 	}
 	if status := guard.Status(); status.State != InstanceStateUnsupported || status.LastProbeError != "" {
 		t.Fatalf("unexpected status for older CPA: %#v", status)
+	}
+}
+
+func TestInstanceGuardLatchesWhenCPAWithoutIdentityAnswersAfterBinding(t *testing.T) {
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "instance-a"}, found: true}
+	prober := &scriptedServerIDProber{supported: false}
+	guard, _ := newTestGuard(t, store, prober)
+
+	if err := guard.VerifyBeforeIngest(context.Background()); !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("a bound database must not accept an unverifiable CPA, got %v", err)
+	}
+	status := guard.Status()
+	if status.State != InstanceStateMismatch || status.ObservedServerID != "" {
+		t.Fatalf("unexpected status %#v", status)
+	}
+	if _, err := guard.ConfirmBinding(context.Background(), ""); err == nil {
+		t.Fatal("an empty server id cannot become the binding")
+	}
+	if _, err := guard.ConfirmBinding(context.Background(), "instance-a"); err != nil {
+		t.Fatalf("keeping the binding must be possible: %v", err)
+	}
+}
+
+func TestInstanceGuardConfirmBindingRequiresLatchedMismatch(t *testing.T) {
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "instance-a"}, found: true}
+	guard, _ := newTestGuard(t, store, nil)
+	if _, err := guard.ConfirmBinding(context.Background(), "instance-a"); !errors.Is(err, ErrInstanceBindingConflict) {
+		t.Fatalf("confirm without a mismatch must conflict, got %v", err)
 	}
 }

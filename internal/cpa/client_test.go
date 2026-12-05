@@ -742,3 +742,62 @@ func TestSetAuthFileDisabledPatchesStatusEndpoint(t *testing.T) {
 		t.Fatalf("SetAuthFileDisabled returned error: %v", err)
 	}
 }
+
+func TestGuardedClientSendsNothingWhileMismatchIsLatched(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set(ServerIDHeader, "other-instance")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = guard.AdmitResponse(context.Background(), "other-instance")
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	if err := client.SetAuthFileDisabled(context.Background(), "codex.json", true); !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("expected ErrInstanceMismatch, got %v", err)
+	}
+	if requests != 0 {
+		t.Fatalf("a latched guard must not let a write reach CPA, got %d requests", requests)
+	}
+}
+
+func TestGuardedClientRejectsMissingNodeFromAnotherInstance(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(ServerIDHeader, "other-instance")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not_found"}`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	if _, err := client.FetchGeminiAPIKeys(context.Background()); !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("another instance's empty node must not replace identities, got %v", err)
+	}
+}
+
+func TestDisabledManagementIsNotReportedAsOlderCPA(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// CPA in Home mode or with management disabled aborts with an empty 404.
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
+	if _, err := client.FetchInFlightRequests(context.Background()); err == nil {
+		t.Fatal("disabled management must be an error, not an unsupported route")
+	}
+	if _, _, err := client.FetchServerID(context.Background()); err == nil {
+		t.Fatal("disabled management must be an error, not an unsupported route")
+	}
+}
