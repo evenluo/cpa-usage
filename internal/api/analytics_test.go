@@ -225,7 +225,6 @@ func analyticsSummaryContractSnapshot(start time.Time) *repodto.AnalyticsSummary
 			CostAvailable: false,
 			CostStatus:    "partial",
 		}},
-		Comparison: repodto.AnalyticsComparison{HasPreviousPeriod: false},
 		Heatmap: repodto.AnalyticsHeatmap{
 			Measure:     "tokens",
 			MaxTokens:   1_600_000,

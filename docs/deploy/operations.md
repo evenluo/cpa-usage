@@ -2,6 +2,10 @@
 
 Recurring operator procedures for a running CPA Usage deployment. Release and deploy steps live in [Dokploy release chain](dokploy-release.md).
 
+## Backups
+
+CPA Usage has no built-in backup. Back up the data volume at the platform level, for example with a scheduled volume backup in Dokploy, or by copying the SQLite file while the container is stopped. Installations upgraded from a version that had the built-in backup still have a `backups/` folder in the data volume; nothing prunes it anymore and it can be deleted by hand. Leftover `BACKUP_*` environment variables are ignored.
+
 ## Correct existing cache-column constraints
 
 Some existing installations have `usage_events.cache_read_tokens` and `cache_creation_tokens` declared `NOT NULL DEFAULT 0`. Accounting v2 intake leaves these archival scalar fields absent and writes canonical buckets instead. Such installations reject otherwise valid messages with `NOT NULL constraint failed: usage_events.cache_read_tokens` (or `cache_creation_tokens`), then mark them `discarded` after five processing failures. A healthy process does not establish successful ingestion.

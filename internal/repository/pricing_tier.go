@@ -81,9 +81,11 @@ type pricingTierRateSQLs struct {
 	cacheWrite1h string
 }
 
-// pricingTierRateSQLForTier renders the rate columns of one fixed tier with
-// the same fallbacks as resolvePricingTierRates. It contains no tier
-// expression, so callers branch on the tier once per row.
+// pricingTierRateSQLForTier renders the rate columns of one fixed tier. A
+// missing tier rate falls back to the standard rate; cache writes fall back
+// from the tier cache-write rate to the standard cache-write rate to the tier
+// prompt rate, and the 1h cache-write rate falls back to that result. It
+// contains no tier expression, so callers branch on the tier once per row.
 func pricingTierRateSQLForTier(tier string) pricingTierRateSQLs {
 	withTierRate := func(kind string, standardSQL string) string {
 		if tier == PricingTierStandard {

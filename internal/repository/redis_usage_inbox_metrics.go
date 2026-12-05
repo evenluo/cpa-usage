@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// redisUsageInboxBacklogQuery keeps the metrics read to one SQL statement.
+// redisUsageInboxBacklogQuery keeps the backlog read to one SQL statement.
 // COUNT scans the compact processable-row index, while the head timestamp is
 // fetched from the first indexed inbox ID instead of scanning every popped_at.
 const redisUsageInboxBacklogQuery = `
@@ -26,8 +26,8 @@ const redisUsageInboxBacklogQuery = `
 			LIMIT 1
 		) AS oldest_popped_at`
 
-// RedisUsageInboxBacklog is the processable inbox head and volume observed by
-// /metrics. OldestPoppedAt is nil when no pending or retryable row exists.
+// RedisUsageInboxBacklog is the processable inbox head and volume reported in
+// the ingestion block of /api/v1/status. OldestPoppedAt is nil when no pending or retryable row exists.
 type RedisUsageInboxBacklog struct {
 	PendingCount   int64
 	OldestPoppedAt *time.Time

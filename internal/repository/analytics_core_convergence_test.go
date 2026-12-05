@@ -79,14 +79,13 @@ func TestAnalyticsCoreWindowPlanKeepsNoFullHourRawOnly(t *testing.T) {
 
 func TestAnalyticsSummaryRawAndRollupPathsMatchTimeContracts(t *testing.T) {
 	tests := []struct {
-		name         string
-		location     string
-		start        time.Time
-		end          time.Time
-		granularity  string
-		eventTimes   []time.Time
-		wantMixed    bool
-		wantPrevious bool
+		name        string
+		location    string
+		start       time.Time
+		end         time.Time
+		granularity string
+		eventTimes  []time.Time
+		wantMixed   bool
 	}{
 		{
 			name:        "non-UTC daily partial mixed",
@@ -139,7 +138,6 @@ func TestAnalyticsSummaryRawAndRollupPathsMatchTimeContracts(t *testing.T) {
 				time.Date(2026, 5, 12, 1, 0, 0, 0, time.UTC),
 				time.Date(2026, 5, 12, 20, 0, 0, 0, time.UTC),
 			},
-			wantPrevious: true,
 		},
 	}
 
@@ -166,9 +164,6 @@ func TestAnalyticsSummaryRawAndRollupPathsMatchTimeContracts(t *testing.T) {
 			raw := buildAnalyticsSummaryWithForcedBackfillState(t, db, filter, false)
 			rollup := buildAnalyticsSummaryWithForcedBackfillState(t, db, filter, true)
 			assertAnalyticsSummarySnapshotsEquivalent(t, raw, rollup, 1e-9)
-			if test.wantPrevious && (!raw.Comparison.HasPreviousPeriod || !rollup.Comparison.HasPreviousPeriod) {
-				t.Fatalf("test setup expected previous-period comparison: raw=%+v rollup=%+v", raw.Comparison, rollup.Comparison)
-			}
 		})
 	}
 }

@@ -165,3 +165,45 @@ func expectedValidAnalyticsAccountingSummary(attempts int64) dto.AnalyticsAccoun
 func accountingInt64Pointer(value int64) *int64       { return &value }
 func accountingFloat64Pointer(value float64) *float64 { return &value }
 func accountingStringPointer(value string) *string    { return &value }
+
+func TestCanonicalZeroAndUnknownCostStatusMatchesRawAndRollup(t *testing.T) {
+	db := openTestDatabase(t)
+	start := time.Date(2026, 9, 7, 9, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour - time.Nanosecond)
+	events := []entities.UsageEvent{
+		canonicalUsageTestEvent(entities.UsageEvent{EventKey: "complete-zero", Model: "unpriced", Timestamp: start.Add(time.Minute)}),
+		canonicalUsageTestEvent(entities.UsageEvent{EventKey: "complete-positive", Model: "unpriced", Timestamp: start.Add(2 * time.Minute), InputTokens: 10, TotalTokens: 10}),
+		{EventKey: "historical-absent", Model: "unpriced", Timestamp: start.Add(3 * time.Minute), InputTokens: 1_000_000, TotalTokens: 1_000_000},
+	}
+	if _, _, err := InsertUsageEvents(db, events); err != nil {
+		t.Fatalf("insert mixed cost fixtures: %v", err)
+	}
+
+	filter := dto.AnalyticsFilter{
+		UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end},
+		Range:          "custom", Granularity: "hour", FixedWindowEnd: &end,
+	}
+	rawRow, err := buildAnalyticsAggregateRow(db, filter, analyticsEventsAggregateSource())
+	if err != nil {
+		t.Fatalf("build raw mixed cost summary: %v", err)
+	}
+	rollupRow, err := buildAnalyticsAggregateRow(db, filter, analyticsRollupsAggregateSource())
+	if err != nil {
+		t.Fatalf("build rollup mixed cost summary: %v", err)
+	}
+	raw, rollup := mapAnalyticsSummary(rawRow), mapAnalyticsSummary(rollupRow)
+	if !reflect.DeepEqual(raw, rollup) {
+		t.Fatalf("raw and rollup mixed Cost summaries differ\nraw=%+v\nrollup=%+v", raw, rollup)
+	}
+	if raw.RequestCount != 3 || raw.TotalTokens != 10 || raw.CostStatus != dto.CostStatusPartial || raw.CostAvailable || raw.Accounting.ValidAttempts != 2 || raw.Accounting.States.Absent != 1 {
+		t.Fatalf("unexpected mixed Cost summary: %+v", raw)
+	}
+
+	var storedRollup entities.UsageRollupHourly
+	if err := db.Where("bucket_start = ?", start).First(&storedRollup).Error; err != nil {
+		t.Fatalf("load mixed Cost rollup: %v", err)
+	}
+	if storedRollup.CanonicalCompleteZeroAttempts != 1 {
+		t.Fatalf("expected one known canonical zero attempt, got %+v", storedRollup)
+	}
+}
