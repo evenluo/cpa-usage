@@ -428,7 +428,7 @@ func TestLoadIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
 
 	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv should ignore removed legacy sync env vars, got error: %v", err)
+		t.Fatalf("Load should ignore removed legacy sync env vars, got error: %v", err)
 	}
 }
 
