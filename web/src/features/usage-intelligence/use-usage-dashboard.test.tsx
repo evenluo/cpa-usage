@@ -141,16 +141,41 @@ describe("useUsageDashboard", () => {
   })
 
   it("keeps the fixed operational window queries independent of the selected range", () => {
-    renderHook(() => useUsageDashboard())
+    renderHook(() => useUsageDashboard("health"))
 
     const analyticsCalls = vi.mocked(useAnalyticsCore).mock.calls
     const eventsCalls = vi.mocked(useEvents).mock.calls
     expect(analyticsCalls[0].slice(0, 3)).toEqual(["7d", "hour", ""])
     expect(eventsCalls[0].slice(0, 4)).toEqual(["24h", 1, "", 1])
-    expect(useFailureDistribution).toHaveBeenCalledWith("")
+    expect(eventsCalls[0][6]).toBe(true)
+    expect(useRequestHealth).toHaveBeenCalledWith("24h", "", true)
+    expect(useFailureDistribution).toHaveBeenCalledWith("", true)
     expect(useModelMappings).toHaveBeenCalledWith("", false, "")
-    expect(useModelMappingsSummary).toHaveBeenCalledWith("")
+    expect(useModelMappingsSummary).toHaveBeenCalledWith("", true)
+    expect(usePerformanceProviders).toHaveBeenCalledWith(true)
     expect(useAttemptPerformance).toHaveBeenCalledWith("", false)
+    expect(useAnalyticsHeatmap).toHaveBeenCalledWith("30d", "day", "", false)
+  })
+
+  it("keeps queries outside the active tab idle", () => {
+    renderHook(() => useUsageDashboard())
+
+    expect(useAnalyticsCore).toHaveBeenCalledWith("7d", "hour", "", false)
+    expect(useAnalyticsHeatmap).toHaveBeenCalledWith("30d", "day", "", true)
+    expect(vi.mocked(useEvents).mock.calls[0][6]).toBe(false)
+    expect(useRequestHealth).toHaveBeenCalledWith("24h", "", false)
+    expect(useFailureDistribution).toHaveBeenCalledWith("", false)
+    expect(useModelMappingsSummary).toHaveBeenCalledWith("", false)
+    expect(usePerformanceProviders).toHaveBeenCalledWith(false)
+    expect(useAttemptPerformance).toHaveBeenCalledWith("", false)
+  })
+
+  it("capacity tab leaves both usage and health queries idle except core analytics", () => {
+    renderHook(() => useUsageDashboard("capacity"))
+
+    expect(useAnalyticsHeatmap).toHaveBeenCalledWith("30d", "day", "", false)
+    expect(useRequestHealth).toHaveBeenCalledWith("24h", "", false)
+    expect(usePerformanceProviders).toHaveBeenCalledWith(false)
   })
 
   it("refreshDashboard refetches the core analytics and fixed diagnostic queries", async () => {
@@ -176,7 +201,7 @@ describe("useUsageDashboard", () => {
     vi.mocked(useModelMappingsSummary).mockReturnValue({ data: undefined, isLoading: false, refetch: refetchMappings, error: undefined } as never)
     vi.mocked(useAttemptPerformance).mockReturnValue({ data: undefined, isLoading: false, refetch: refetchPerformance, error: undefined } as never)
 
-    const { result } = renderHook(() => useUsageDashboard())
+    const { result, rerender } = renderHook(({ tab }) => useUsageDashboard(tab), { initialProps: { tab: "health" as const } as { tab: "health" | "usage" } })
     act(() => {
       result.current.refreshDashboard()
     })
@@ -188,6 +213,18 @@ describe("useUsageDashboard", () => {
       expect(refetchMappings).toHaveBeenCalledTimes(1)
       expect(refetchPerformance).not.toHaveBeenCalled()
     })
+
+    rerender({ tab: "usage" })
+    act(() => {
+      result.current.refreshDashboard()
+    })
+
+    await vi.waitFor(() => {
+      expect(refetchCore).toHaveBeenCalledTimes(2)
+    })
+    expect(refetchEvidence).toHaveBeenCalledTimes(1)
+    expect(refetchFailures).toHaveBeenCalledTimes(1)
+    expect(refetchMappings).toHaveBeenCalledTimes(1)
   })
 
   it("exposes independent retry commands for every dashboard read", () => {
@@ -244,7 +281,7 @@ describe("useUsageDashboard", () => {
       error: null,
     }) as never)
 
-    const { result, rerender } = renderHook(() => useUsageDashboard())
+    const { result, rerender } = renderHook(() => useUsageDashboard("health"))
     expect(useModelMappings).toHaveBeenLastCalledWith("", false, "")
 
     act(() => result.current.setModelMappingsExpanded(true))
@@ -259,6 +296,31 @@ describe("useUsageDashboard", () => {
     expect(result.current.modelMappingsSummaryData?.window_end).toBe("2026-09-08T12:01:00Z")
     expect(useModelMappings).toHaveBeenLastCalledWith("", false, windowEnd)
   })
+
+  it("drops the expanded model-mapping snapshot when leaving the Health tab", () => {
+    const windowEnd = "2026-09-08T12:00:00Z"
+    let summary = {
+      window_start: "2026-09-07T12:00:00Z",
+      window_end: windowEnd,
+      total_attempts: 3,
+      observed_alias_attempts: 2,
+      missing_alias_attempts: 1,
+      alias_coverage: 200 / 3,
+      displayed_mappings: 2,
+    }
+    vi.mocked(useModelMappingsSummary).mockImplementation(() => ({ data: summary, isLoading: false, refetch: vi.fn(), error: null }) as never)
+    const { result, rerender } = renderHook(({ tab }) => useUsageDashboard(tab), { initialProps: { tab: "health" } as { tab: "health" | "usage" } })
+
+    act(() => result.current.setModelMappingsExpanded(true))
+    expect(useModelMappings).toHaveBeenLastCalledWith("", true, windowEnd)
+
+    rerender({ tab: "usage" })
+    summary = { ...summary, window_end: "2026-09-08T12:05:00Z" }
+    rerender({ tab: "health" })
+
+    expect(useModelMappings).toHaveBeenLastCalledWith("", false, "")
+    expect(result.current.modelMappingsSummaryData?.window_end).toBe("2026-09-08T12:05:00Z")
+  })
 })
 
 
@@ -270,7 +332,7 @@ describe("performance provider selection", () => {
     let catalog: object | undefined
     vi.mocked(usePerformanceProviders).mockImplementation(() => ({ data: catalog, isLoading: !catalog, error: null, refetch: vi.fn() }) as never)
     vi.mocked(useAttemptPerformance).mockReturnValue({ data: undefined, isLoading: false, error: null, refetch: vi.fn() } as never)
-    const { result, rerender } = renderHook(() => useUsageDashboard())
+    const { result, rerender } = renderHook(() => useUsageDashboard("health"))
     expect(useAttemptPerformance).toHaveBeenLastCalledWith("", false)
     catalog = { window_start: "2026-09-07T00:00:00Z", window_end: "2026-09-08T00:00:00Z", provider_options: options }
     rerender()

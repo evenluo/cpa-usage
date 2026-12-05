@@ -16,10 +16,11 @@ export function buildPerformanceProvidersPath(): string {
   return "/usage/performance/providers?range=24h"
 }
 
-export function usePerformanceProviders() {
+export function usePerformanceProviders(enabled = true) {
   return useQuery({
     queryKey: ["usage", "performance", "providers", "24h"],
     queryFn: ({ signal }) => apiFetch<UsagePerformanceProvidersResponse>(buildPerformanceProvidersPath(), { signal }),
+    enabled,
     staleTime: 60_000,
   })
 }

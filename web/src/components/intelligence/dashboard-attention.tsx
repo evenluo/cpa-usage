@@ -1,4 +1,3 @@
-import { Pin } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -8,7 +7,6 @@ import { RequestEvidence } from "@/components/intelligence/request-evidence"
 import { FailureDistribution } from "@/components/intelligence/failure-distribution"
 import { ModelMappings } from "@/components/intelligence/model-mappings"
 import { AttemptPerformance } from "@/components/intelligence/attempt-performance"
-import { SectionDivider } from "@/components/intelligence/section-divider"
 import type { UsageDashboardSurfaces } from "@/features/usage-intelligence/surfaces"
 import type { UsageModelMappingSummary } from "@/features/usage-intelligence/model-mapping-summary"
 import type { UsageAttemptPerformance, UsageEventsPage, UsageFailureDistribution, UsageModelMappingDistribution } from "@/types/api"
@@ -38,7 +36,6 @@ interface DashboardAttentionProps {
   attemptPerformanceData?: UsageAttemptPerformance
   isAttemptPerformanceLoading: boolean
   attemptPerformanceError: unknown
-  onRetryCore: () => void
   onRetryRequestHealth: () => void
   onRetryRequestEvidence: () => void
   onRetryFailureDistribution: () => void
@@ -72,7 +69,6 @@ export function DashboardAttention({
   attemptPerformanceData,
   isAttemptPerformanceLoading,
   attemptPerformanceError,
-  onRetryCore,
   onRetryRequestHealth,
   onRetryRequestEvidence,
   onRetryFailureDistribution,
@@ -82,20 +78,6 @@ export function DashboardAttention({
 }: DashboardAttentionProps) {
   return (
     <>
-      {surfaces.insights.status === "loading" ? (
-        <Skeleton className="h-24 w-full" />
-      ) : surfaces.insights.status === "error" ? (
-        <div className="flex min-h-20 items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-red-500">
-          <span>Couldn't load warnings</span>
-          <Button type="button" size="sm" variant="outline" onClick={onRetryCore}>Retry</Button>
-        </div>
-      ) : surfaces.insights.status === "ready" ? (
-        <InsightRail insights={surfaces.insights.data} />
-      ) : null}
-
-      {/* Section divider — fixed 24h diagnostics */}
-      <SectionDivider icon={Pin} label="Performance & health" />
-
       <AttemptPerformance
         provider={attemptPerformanceProvider}
         providers={attemptPerformanceProviders}
@@ -169,5 +151,37 @@ export function DashboardAttention({
         onRetryDetails={onRetryModelMappingDetails}
       />
     </>
+  )
+}
+
+interface DashboardInsightsProps {
+  surfaces: UsageDashboardSurfaces
+  onRetryCore: () => void
+  /** False where the core usage error card already reports the failure (the Usage tab). */
+  showError: boolean
+  /** Names the selected range where the range controls are hidden, e.g. "7 days". */
+  rangeLabel?: string
+}
+
+/**
+ * Needs-attention signals from the selected-range analytics, shown above every tab.
+ * Loading never renders a placeholder so the banner does not flash on each visit.
+ */
+export function DashboardInsights({ surfaces, onRetryCore, showError, rangeLabel }: DashboardInsightsProps) {
+  if (surfaces.insights.status === "error") {
+    if (!showError) return null
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-2 text-sm text-red-500">
+        <span>Couldn't load warnings</span>
+        <Button type="button" size="sm" variant="outline" onClick={onRetryCore}>Retry</Button>
+      </div>
+    )
+  }
+  if (surfaces.insights.status !== "ready") return null
+  return (
+    <div className="space-y-1.5">
+      {rangeLabel ? <p className="text-xs text-muted-foreground">Warnings for the selected range: {rangeLabel}</p> : null}
+      <InsightRail insights={surfaces.insights.data} />
+    </div>
   )
 }
