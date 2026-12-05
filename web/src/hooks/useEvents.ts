@@ -71,12 +71,14 @@ export function useEvents(
   page: number = 1,
   refetchInterval: number | false = 60_000,
   filters: UsageDiagnosticSelection & { result?: "" | "success" | "failed" } = {},
+  enabled = true,
 ) {
   const path = buildEventsPath(range, pageSize, provider, page, filters)
 
   return useQuery({
     queryKey: ["events", range, pageSize, provider, page, filters.model || "", filters.modelAlias || "", filters.account || "", filters.endpoint || "", filters.status || "", filters.requestId || "", filters.minLatencyMS || "", filters.windowEnd || "", filters.result || ""],
     queryFn: ({ signal }) => fetchEvents(path, page, pageSize, signal),
+    enabled,
     staleTime: 60_000,
     refetchInterval: () => {
       if (refetchInterval === false) return false

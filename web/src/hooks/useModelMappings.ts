@@ -20,10 +20,11 @@ export function buildModelMappingsSummaryPath(provider: string): string {
   return `/usage/model-mappings/summary?${params.toString()}`
 }
 
-export function useModelMappingsSummary(provider: string) {
+export function useModelMappingsSummary(provider: string, enabled = true) {
   return useQuery({
     queryKey: ["usage", "model-mappings", "summary", "24h", provider],
     queryFn: ({ signal }) => apiFetch<UsageModelMappingSummary>(buildModelMappingsSummaryPath(provider), { signal }),
+    enabled,
     staleTime: 60_000,
   })
 }

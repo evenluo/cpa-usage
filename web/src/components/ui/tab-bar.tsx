@@ -1,9 +1,13 @@
 import type { KeyboardEvent, ReactNode } from "react"
+import type { LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export interface TabBarItem<T extends string> {
   value: T
   label: ReactNode
+  icon?: LucideIcon
+  /** Muted trailing text such as the tab's time scope. */
+  hint?: ReactNode
   /** Small trailing count of open to-dos in that tab; omit when there are none. */
   badge?: ReactNode
 }
@@ -44,6 +48,7 @@ export function TabBar<T extends string>({ items, active, onSelect, label, idPre
     >
       {items.map((item) => {
         const selected = item.value === active
+        const Icon = item.icon
         return (
           <button
             key={item.value}
@@ -55,16 +60,18 @@ export function TabBar<T extends string>({ items, active, onSelect, label, idPre
             tabIndex={selected ? 0 : -1}
             onClick={() => onSelect(item.value)}
             className={cn(
-              "flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              selected ? "bg-terracotta-500 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              "flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              selected ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
+            {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
             {item.label}
+            {item.hint ? <span className="text-[10px] opacity-60">{item.hint}</span> : null}
             {item.badge !== undefined && item.badge !== null ? (
               <span
                 className={cn(
                   "rounded-full px-1.5 text-[11px] tabular-nums",
-                  selected ? "bg-white/20 text-white" : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                  selected ? "bg-background/20 text-background" : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
                 )}
               >
                 {item.badge}

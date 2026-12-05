@@ -8,6 +8,7 @@ import { useAttemptPerformance } from "@/hooks/useAttemptPerformance"
 import { usePerformanceProviders } from "@/hooks/usePerformanceProviders"
 import type { AnalyticsCoreResponse, TimeGranularity, TimeRange, UsageAttemptPerformance, UsageEventsPage, UsageFailureDistribution, UsageModelMappingDistribution } from "@/types/api"
 import type { UsageModelMappingSummary } from "./model-mapping-summary"
+import { DEFAULT_DASHBOARD_TAB, type DashboardTab } from "./dashboard-tabs"
 import { buildUsageIntelligenceLoadPlan, type UsageIntelligenceLoadPlan } from "./load-plan"
 import { useVisibilityRefresh } from "./refresh"
 import { buildUsageDashboardSurfaces, type UsageDashboardSurfaces } from "./surfaces"
@@ -94,7 +95,10 @@ export function writeStoredTimeRange(range: TimeRange) {
  * fixed operational window queries, view-model derivation, and refresh policy.
  * Route files consume the returned state and setters for composition only.
  */
-export function useUsageDashboard(): UseUsageDashboardResult {
+export function useUsageDashboard(activeTab: DashboardTab = DEFAULT_DASHBOARD_TAB): UseUsageDashboardResult {
+  // Surfaces outside the active tab are not rendered, so their queries stay idle.
+  const isUsageTab = activeTab === "usage"
+  const isHealthTab = activeTab === "health"
   const [range, setRange] = useState<TimeRange>(readStoredTimeRange)
   const [granularity, setGranularity] = useState<TimeGranularity | null>(null)
   const [provider, setProviderState] = useState("")
@@ -117,13 +121,20 @@ export function useUsageDashboard(): UseUsageDashboardResult {
     setGranularity(null)
   }, [])
 
+  // Leaving Health unmounts Model mappings (its <details> reopens closed), so
+  // drop the expanded state and its pinned summary snapshot with it.
+  if (!isHealthTab && (modelMappingsExpanded || modelMappingDetailScope !== null)) {
+    setModelMappingsExpandedState(false)
+    setModelMappingDetailScope(null)
+  }
+
   const setProvider = useCallback((nextProvider: string) => {
     setProviderState(nextProvider)
     setModelMappingsExpandedState(false)
     setModelMappingDetailScope(null)
   }, [])
 
-  const performanceOptions = usePerformanceProviders()
+  const performanceOptions = usePerformanceProviders(isHealthTab)
   const attemptPerformanceProviders = [...(performanceOptions.data?.provider_options ?? [])]
     .filter((option) => option.provider !== "")
     .sort((a, b) => b.request_count - a.request_count || a.provider.localeCompare(b.provider))
@@ -150,7 +161,7 @@ export function useUsageDashboard(): UseUsageDashboardResult {
     isLoading: isHeatmapLoading,
     refetch: refetchHeatmap,
     error: heatmapError,
-  } = useAnalyticsHeatmap(fixedWindow.heatmap.range, fixedWindow.heatmap.granularity, fixedWindow.heatmap.provider)
+  } = useAnalyticsHeatmap(fixedWindow.heatmap.range, fixedWindow.heatmap.granularity, fixedWindow.heatmap.provider, isUsageTab)
   const {
     data: coreAnalyticsData,
     isLoading: isCoreAnalyticsLoading,
@@ -169,25 +180,27 @@ export function useUsageDashboard(): UseUsageDashboardResult {
     fixedWindow.requestEvidence.provider,
     1,
     false,
+    {},
+    isHealthTab,
   )
   const {
     data: requestHealthData,
     isLoading: isRequestHealthLoading,
     refetch: refetchRequestHealth,
     error: requestHealthError,
-  } = useRequestHealth(fixedWindow.requestHealth.range, fixedWindow.requestHealth.provider)
+  } = useRequestHealth(fixedWindow.requestHealth.range, fixedWindow.requestHealth.provider, isHealthTab)
   const {
     data: failureDistributionData,
     isLoading: isFailureDistributionLoading,
     refetch: refetchFailureDistribution,
     error: failureDistributionError,
-  } = useFailureDistribution(fixedWindow.failureDistribution.provider)
+  } = useFailureDistribution(fixedWindow.failureDistribution.provider, isHealthTab)
   const {
     data: latestModelMappingsSummaryData,
     isLoading: isModelMappingsSummaryLoading,
     refetch: refetchModelMappingsSummary,
     error: modelMappingsSummaryError,
-  } = useModelMappingsSummary(fixedWindow.modelMappings.provider)
+  } = useModelMappingsSummary(fixedWindow.modelMappings.provider, isHealthTab)
   const modelMappingDetailScopeMatches = modelMappingDetailScope?.provider === fixedWindow.modelMappings.provider
   const {
     data: scopedModelMappingsData,
@@ -196,7 +209,7 @@ export function useUsageDashboard(): UseUsageDashboardResult {
     error: modelMappingDetailsError,
   } = useModelMappings(
     fixedWindow.modelMappings.provider,
-    modelMappingsExpanded && Boolean(modelMappingDetailScopeMatches),
+    isHealthTab && modelMappingsExpanded && Boolean(modelMappingDetailScopeMatches),
     modelMappingDetailScopeMatches ? modelMappingDetailScope.windowEnd : "",
   )
   const modelMappingsData = modelMappingDetailScopeMatches ? scopedModelMappingsData : undefined
@@ -217,23 +230,25 @@ export function useUsageDashboard(): UseUsageDashboardResult {
     isLoading: isScopedPerformanceLoading,
     refetch: refetchAttemptPerformance,
     error: scopedPerformanceError,
-  } = useAttemptPerformance(fixedWindow.attemptPerformance.provider, Boolean(attemptPerformanceProvider))
+  } = useAttemptPerformance(fixedWindow.attemptPerformance.provider, isHealthTab && Boolean(attemptPerformanceProvider))
 
   const isAttemptPerformanceLoading = attemptPerformanceProvider ? isScopedPerformanceLoading : performanceOptions.isLoading
   const attemptPerformanceError = attemptPerformanceProvider ? scopedPerformanceError : performanceOptions.error
   const refetchPerformanceOptions = performanceOptions.refetch
 
   const refreshDashboard = useCallback(() => {
-    const queries: Promise<unknown>[] = [
-      refetchCoreAnalytics({ cancelRefetch: false }),
-      refetchRequestEvidence({ cancelRefetch: false }),
-      refetchFailureDistribution({ cancelRefetch: false }),
-      refetchModelMappingsSummary({ cancelRefetch: false }),
-      refetchPerformanceOptions({ cancelRefetch: false }),
-    ]
-    if (attemptPerformanceProvider) queries.push(refetchAttemptPerformance({ cancelRefetch: false }))
+    const queries: Promise<unknown>[] = [refetchCoreAnalytics({ cancelRefetch: false })]
+    if (isHealthTab) {
+      queries.push(
+        refetchRequestEvidence({ cancelRefetch: false }),
+        refetchFailureDistribution({ cancelRefetch: false }),
+        refetchModelMappingsSummary({ cancelRefetch: false }),
+        refetchPerformanceOptions({ cancelRefetch: false }),
+      )
+      if (attemptPerformanceProvider) queries.push(refetchAttemptPerformance({ cancelRefetch: false }))
+    }
     void Promise.allSettled(queries)
-  }, [refetchCoreAnalytics, refetchRequestEvidence, refetchFailureDistribution, refetchModelMappingsSummary, refetchAttemptPerformance, refetchPerformanceOptions, attemptPerformanceProvider])
+  }, [refetchCoreAnalytics, refetchRequestEvidence, refetchFailureDistribution, refetchModelMappingsSummary, refetchAttemptPerformance, refetchPerformanceOptions, attemptPerformanceProvider, isHealthTab])
   useVisibilityRefresh(refreshDashboard)
 
   const viewModel = useMemo(
