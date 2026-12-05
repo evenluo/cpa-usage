@@ -9,6 +9,11 @@ type ModelPriceSetting struct {
 	PromptPricePer1M     float64
 	CompletionPricePer1M float64
 	CachePricePer1M      float64
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	// CacheWritePricePer1M prices cache-write input; nil keeps the prompt rate.
+	CacheWritePricePer1M *float64 `gorm:"column:cache_write_price_per1_m"`
+	// CacheWrite1hPricePer1M prices 1h-TTL cache-write input; nil keeps the
+	// cache-write rate.
+	CacheWrite1hPricePer1M *float64 `gorm:"column:cache_write_1h_price_per1_m"`
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }

@@ -101,6 +101,16 @@ func compactQueuedUsageDetail(payload *queuedUsageDetail) {
 	payload.ReasoningEffort = strings.TrimSpace(payload.ReasoningEffort)
 	payload.ServiceTier = strings.TrimSpace(payload.ServiceTier)
 	payload.Alias = trimRedisOptionalString(payload.Alias)
+	payload.ResponseServiceTier = trimRedisOptionalString(payload.ResponseServiceTier)
+	payload.EffectiveServiceTier = trimRedisOptionalString(payload.EffectiveServiceTier)
+	payload.UpstreamServiceTier = trimRedisOptionalString(payload.UpstreamServiceTier)
+	payload.ResponseModel = trimRedisOptionalString(payload.ResponseModel)
+	if payload.Tokens != nil && payload.Tokens.CacheCreation5mTokens == nil && payload.Tokens.CacheCreation1hTokens == nil {
+		payload.Tokens = nil
+	}
+	if payload.CostDetails != nil && *payload.CostDetails == (cpa.UsageCostDetails{}) {
+		payload.CostDetails = nil
+	}
 }
 
 func normalizeRedisAuthType(value string) string {
@@ -139,27 +149,28 @@ func (d queuedUsageDetail) toUsageEvent(fallbackTimestamp time.Time) entities.Us
 	source := strings.TrimSpace(d.Source)
 	authIndex := strings.TrimSpace(d.AuthIndex)
 	return entities.UsageEvent{
-		UsageAccounting:     queuedAccountingFacts(d.UsageAccountingFields),
-		Generate:            d.Generate,
-		Stream:              d.Stream,
-		ResponseServiceTier: trimRedisOptionalString(d.ResponseServiceTier),
-		APIGroupKey:         apiGroupKey,
-		Provider:            strings.TrimSpace(d.Provider),
-		Endpoint:            strings.TrimSpace(d.Endpoint),
-		AuthType:            normalizeRedisAuthType(d.AuthType),
-		RequestID:           strings.TrimSpace(d.RequestID),
-		Model:               model,
-		ModelAlias:          trimRedisOptionalString(d.Alias),
-		Timestamp:           timestamp,
-		Source:              source,
-		AuthIndex:           authIndex,
-		Failed:              d.Failed,
-		StatusCode:          d.statusCode(),
-		ExecutorType:        strings.TrimSpace(d.ExecutorType),
-		ReasoningEffort:     strings.TrimSpace(d.ReasoningEffort),
-		ServiceTier:         strings.TrimSpace(d.ServiceTier),
-		LatencyMS:           max(d.LatencyMS, 0),
-		TTFTMS:              d.TTFTMS,
+		UsageAccounting:          queuedAccountingFacts(d.UsageAccountingFields),
+		Generate:                 d.Generate,
+		Stream:                   d.Stream,
+		ResponseServiceTier:      trimRedisOptionalString(d.ResponseServiceTier),
+		UsageUpstreamObservation: queuedUpstreamObservation(d.UsageAccountingFields),
+		APIGroupKey:              apiGroupKey,
+		Provider:                 strings.TrimSpace(d.Provider),
+		Endpoint:                 strings.TrimSpace(d.Endpoint),
+		AuthType:                 normalizeRedisAuthType(d.AuthType),
+		RequestID:                strings.TrimSpace(d.RequestID),
+		Model:                    model,
+		ModelAlias:               trimRedisOptionalString(d.Alias),
+		Timestamp:                timestamp,
+		Source:                   source,
+		AuthIndex:                authIndex,
+		Failed:                   d.Failed,
+		StatusCode:               d.statusCode(),
+		ExecutorType:             strings.TrimSpace(d.ExecutorType),
+		ReasoningEffort:          strings.TrimSpace(d.ReasoningEffort),
+		ServiceTier:              strings.TrimSpace(d.ServiceTier),
+		LatencyMS:                max(d.LatencyMS, 0),
+		TTFTMS:                   d.TTFTMS,
 	}
 }
 

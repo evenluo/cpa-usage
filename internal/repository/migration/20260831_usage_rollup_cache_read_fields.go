@@ -49,10 +49,16 @@ func addUsageRollupCacheReadFieldsMigration(tx *gorm.DB) error {
 		return nil
 	}
 
+	return scheduleUsageRollupBackfillForBuckets(tx, earliest, latest, "cache-read")
+}
+
+// scheduleUsageRollupBackfillForBuckets widens the existing rollup backfill
+// owner so it rebuilds [earliest, latest] without resetting unrelated coverage.
+func scheduleUsageRollupBackfillForBuckets(tx *gorm.DB, earliest time.Time, latest time.Time, reason string) error {
 	var existing entities.UsageRollupBackfillState
 	existingErr := tx.Where("name = ?", entities.UsageRollupBackfillStateName).First(&existing).Error
 	if existingErr != nil && !errors.Is(existingErr, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("load usage rollup backfill state before cache-read migration: %w", existingErr)
+		return fmt.Errorf("load usage rollup backfill state before %s migration: %w", reason, existingErr)
 	}
 
 	state := entities.UsageRollupBackfillState{
@@ -98,7 +104,7 @@ func addUsageRollupCacheReadFieldsMigration(tx *gorm.DB) error {
 			"updated_at",
 		}),
 	}).Create(&state).Error; err != nil {
-		return fmt.Errorf("schedule usage rollup cache-read backfill: %w", err)
+		return fmt.Errorf("schedule usage rollup %s backfill: %w", reason, err)
 	}
 	return nil
 }

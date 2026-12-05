@@ -75,7 +75,8 @@ func (s *pricingService) UpdatePricing(ctx context.Context, input servicedto.Upd
 	if modelName == "" {
 		return nil, ErrModelRequired
 	}
-	if input.PromptPricePer1M < 0 || input.CompletionPricePer1M < 0 || input.CachePricePer1M < 0 {
+	if input.PromptPricePer1M < 0 || input.CompletionPricePer1M < 0 || input.CachePricePer1M < 0 ||
+		optionalPriceNegative(input.CacheWritePricePer1M) || optionalPriceNegative(input.CacheWrite1hPricePer1M) {
 		return nil, ErrPricesMustBeNonNegative
 	}
 
@@ -93,11 +94,17 @@ func (s *pricingService) UpdatePricing(ctx context.Context, input servicedto.Upd
 	}
 
 	return repository.UpsertModelPriceSetting(s.db, repodto.ModelPriceSettingInput{
-		Model:                modelName,
-		PromptPricePer1M:     input.PromptPricePer1M,
-		CompletionPricePer1M: input.CompletionPricePer1M,
-		CachePricePer1M:      input.CachePricePer1M,
+		Model:                  modelName,
+		PromptPricePer1M:       input.PromptPricePer1M,
+		CompletionPricePer1M:   input.CompletionPricePer1M,
+		CachePricePer1M:        input.CachePricePer1M,
+		CacheWritePricePer1M:   input.CacheWritePricePer1M,
+		CacheWrite1hPricePer1M: input.CacheWrite1hPricePer1M,
 	})
+}
+
+func optionalPriceNegative(price *float64) bool {
+	return price != nil && *price < 0
 }
 
 func (s *pricingService) DeletePricing(_ context.Context, model string) error {

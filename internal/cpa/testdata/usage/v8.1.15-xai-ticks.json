@@ -1,0 +1,57 @@
+{
+  "timestamp": "2026-12-04T08:00:00Z",
+  "latency_ms": 1200,
+  "ttft_ms": 200,
+  "source": "fixture-account",
+  "auth_index": "fixture-auth",
+  "tokens": {
+    "input_tokens": 100,
+    "output_tokens": 30,
+    "reasoning_tokens": 0,
+    "cached_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_read_tokens_present": true,
+    "cache_creation_tokens": 0,
+    "total_tokens": 130
+  },
+  "failed": false,
+  "generate": true,
+  "stream": true,
+  "fail": {
+    "status_code": 200,
+    "body": ""
+  },
+  "accounting_version": 2,
+  "token_breakdown": {
+    "schema_version": 2,
+    "quality": "complete",
+    "total_tokens": 130,
+    "input": {
+      "total_tokens": 100,
+      "uncached_tokens": 100,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    },
+    "output": {
+      "total_tokens": 30,
+      "non_reasoning_tokens": 30,
+      "reasoning_tokens": 0
+    },
+    "unclassified_tokens": 0
+  },
+  "provider": "xai",
+  "executor_type": "OpenAICompatExecutor",
+  "model": "fixture-model",
+  "alias": "fixture-model",
+  "endpoint": "/v1/chat/completions",
+  "auth_type": "apikey",
+  "api_key": "fixture-key",
+  "is_native_key": true,
+  "request_id": "fixture-request",
+  "reasoning_effort": "",
+  "service_tier": "",
+  "response_model": "fixture-model-substitute",
+  "cost_details": {
+    "cost_in_usd_ticks": 37500000
+  }
+}

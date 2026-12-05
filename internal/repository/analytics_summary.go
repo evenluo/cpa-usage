@@ -96,6 +96,7 @@ func mapAnalyticsSummary(row analyticsAggregateRow) dto.AnalyticsSummary {
 		summary.CostStatus == dto.CostStatusAvailable,
 	)
 	summary.Accounting = mapAnalyticsAccountingSummary(row)
+	summary.UpstreamCost = dto.AnalyticsUpstreamCost{TotalUSD: row.UpstreamCostUSD, Attempts: row.UpstreamCostAttempts}
 	return summary
 }
 

@@ -23,20 +23,27 @@ type UsageRollupHourly struct {
 	CanonicalCompletePromptTokens       int64     `gorm:"not null"`
 	CanonicalCompleteCacheReadTokens    int64     `gorm:"not null"`
 	CanonicalCompleteOutputTokens       int64     `gorm:"not null"`
-	CanonicalTotalTokens                int64     `gorm:"not null"`
-	CanonicalInputTokens                int64     `gorm:"not null"`
-	CanonicalUncachedTokens             int64     `gorm:"not null"`
-	CanonicalCacheReadTokens            int64     `gorm:"not null"`
-	CanonicalCacheWriteTokens           int64     `gorm:"not null"`
-	CanonicalOutputTokens               int64     `gorm:"not null"`
-	CanonicalNonReasoningTokens         int64     `gorm:"not null"`
-	CanonicalReasoningTokens            int64     `gorm:"not null"`
-	CanonicalUnclassifiedTokens         int64     `gorm:"not null"`
-	TotalLatencyMS                      int64     `gorm:"not null"`
-	LatencySampleCount                  int64     `gorm:"not null"`
-	LastEventAt                         time.Time `gorm:"not null"`
-	CreatedAt                           time.Time
-	UpdatedAt                           time.Time
+	// CanonicalCompleteCacheWriteTokens is the cache-write share of
+	// CanonicalCompletePromptTokens; the 1h share is a subset of it.
+	CanonicalCompleteCacheWriteTokens   int64 `gorm:"column:canonical_complete_cache_write_tokens;not null;default:0"`
+	CanonicalCompleteCacheWrite1hTokens int64 `gorm:"column:canonical_complete_cache_write_1h_tokens;not null;default:0"`
+	CanonicalTotalTokens                int64 `gorm:"not null"`
+	CanonicalInputTokens                int64 `gorm:"not null"`
+	CanonicalUncachedTokens             int64 `gorm:"not null"`
+	CanonicalCacheReadTokens            int64 `gorm:"not null"`
+	CanonicalCacheWriteTokens           int64 `gorm:"not null"`
+	CanonicalOutputTokens               int64 `gorm:"not null"`
+	CanonicalNonReasoningTokens         int64 `gorm:"not null"`
+	CanonicalReasoningTokens            int64 `gorm:"not null"`
+	CanonicalUnclassifiedTokens         int64 `gorm:"not null"`
+	// UpstreamCostUSD sums upstream-reported cost over UpstreamCostAttempts.
+	UpstreamCostUSD      float64   `gorm:"not null;default:0"`
+	UpstreamCostAttempts int64     `gorm:"not null;default:0"`
+	TotalLatencyMS       int64     `gorm:"not null"`
+	LatencySampleCount   int64     `gorm:"not null"`
+	LastEventAt          time.Time `gorm:"not null"`
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 func (UsageRollupHourly) TableName() string {

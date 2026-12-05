@@ -18,11 +18,11 @@ const event: UsageEvent = {
   latency_ms: 1_000,
   ttft_ms: 100,
   attempt_facts: {
-    generate: true, stream: null, request_service_tier: "priority", response_service_tier: null, output_tps: 42, end_to_end_output_tps: 31.5,
+    generate: true, stream: null, request_service_tier: "priority", response_service_tier: null, effective_service_tier: null, upstream_service_tier: null, response_model: null, upstream_cost: null, output_tps: 42, end_to_end_output_tps: 31.5,
     accounting: {
       state: "valid", quality: "complete",
       total_tokens: 100,
-      input: { total_tokens: 50, uncached_tokens: 44, cache_read_tokens: 5, cache_write_tokens: 1 },
+      input: { total_tokens: 50, uncached_tokens: 44, cache_read_tokens: 5, cache_write_tokens: 1, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
       output: { total_tokens: 50, non_reasoning_tokens: 46, reasoning_tokens: 4 },
       unclassified_tokens: 0,
     },
@@ -80,11 +80,11 @@ describe("RequestEvidenceEvent", () => {
     render(<RequestEvidenceEvent label="Selected attempt" detail event={{
       ...event,
       attempt_facts: {
-        generate: false, stream: null, request_service_tier: "priority", response_service_tier: "default", output_tps: null, end_to_end_output_tps: null,
+        generate: false, stream: null, request_service_tier: "priority", response_service_tier: "default", effective_service_tier: null, upstream_service_tier: null, response_model: null, upstream_cost: null, output_tps: null, end_to_end_output_tps: null,
         accounting: {
           state: "valid", quality: "inconsistent",
           total_tokens: 999,
-          input: { total_tokens: 100, uncached_tokens: 70, cache_read_tokens: 20, cache_write_tokens: 10 },
+          input: { total_tokens: 100, uncached_tokens: 70, cache_read_tokens: 20, cache_write_tokens: 10, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
           output: { total_tokens: 50, non_reasoning_tokens: 40, reasoning_tokens: 10 },
           unclassified_tokens: 5,
         },
@@ -104,10 +104,10 @@ describe("RequestEvidenceEvent", () => {
 
   it("does not synthesize canonical facts or response tier for historical evidence", () => {
     render(<RequestEvidenceEvent event={{ ...event, attempt_facts: {
-      generate: null, stream: null, request_service_tier: null, response_service_tier: null, output_tps: null, end_to_end_output_tps: null,
+      generate: null, stream: null, request_service_tier: null, response_service_tier: null, effective_service_tier: null, upstream_service_tier: null, response_model: null, upstream_cost: null, output_tps: null, end_to_end_output_tps: null,
       accounting: {
         state: "absent", quality: null, total_tokens: null,
-        input: { total_tokens: null, uncached_tokens: null, cache_read_tokens: null, cache_write_tokens: null },
+        input: { total_tokens: null, uncached_tokens: null, cache_read_tokens: null, cache_write_tokens: null, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
         output: { total_tokens: null, non_reasoning_tokens: null, reasoning_tokens: null },
         unclassified_tokens: null,
       },
@@ -119,5 +119,27 @@ describe("RequestEvidenceEvent", () => {
       expect(screen.getByText(label).nextElementSibling).toHaveTextContent("Unknown")
     }
     expect(screen.getByText("Output TPS").nextElementSibling).toHaveTextContent("-")
+  })
+
+  it("shows CPA v8 tiers, upstream model, cache-write TTL split and BYOK cost without summing it", () => {
+    render(<RequestEvidenceEvent label="Selected attempt" detail event={{
+      ...event,
+      attempt_facts: {
+        ...event.attempt_facts,
+        effective_service_tier: "priority", upstream_service_tier: "flex", response_model: "gpt-5-2026-11-01",
+        upstream_cost: { cost_usd: 0.0042, is_byok: true, upstream_inference_cost_usd: 0.084 },
+        accounting: {
+          ...event.attempt_facts.accounting,
+          input: { ...event.attempt_facts.accounting.input, cache_write_5m_tokens: 0, cache_write_1h_tokens: 1 },
+        },
+      },
+    }} />)
+    const value = (label: string) => screen.getByText(label).nextElementSibling
+    expect(value("Sent service tier")).toHaveTextContent("priority")
+    expect(value("Upstream usage tier")).toHaveTextContent("flex")
+    expect(value("Upstream model")).toHaveTextContent("gpt-5-2026-11-01 (differs from gpt-5)")
+    expect(value("Upstream-reported cost")).toHaveTextContent("$0.0042 · BYOK · provider billed $0.084 separately")
+    expect(value("Cache write 5m")).toHaveTextContent("0")
+    expect(value("Cache write 1h")).toHaveTextContent("1")
   })
 })

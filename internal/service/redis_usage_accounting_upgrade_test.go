@@ -50,6 +50,10 @@ func TestAccountingV2UpgradeRepairsPublishedStrictCacheColumnsAndReplaysInboxAtt
 	if err := strict.Exec("DELETE FROM schema_migrations WHERE version = ?", publishedStrictCacheColumnsMigration).Error; err != nil {
 		t.Fatalf("make cache-nullability migration pending: %v", err)
 	}
+	// The rebuilt published table predates the upstream observation columns.
+	if err := strict.Exec("DELETE FROM schema_migrations WHERE version = ?", "20261205_add_usage_upstream_observation_fields").Error; err != nil {
+		t.Fatalf("make upstream observation migration pending: %v", err)
+	}
 	closeAccountingUpgradeDatabase(t, strict)
 
 	db, err := repository.OpenDatabase(cfg)

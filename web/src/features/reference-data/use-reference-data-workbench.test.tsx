@@ -70,6 +70,8 @@ const configuredPricing: PricingEntry = {
   prompt_price_per_1m: 1,
   completion_price_per_1m: 2,
   cache_price_per_1m: 0.5,
+  cache_write_price_per_1m: null,
+  cache_write_1h_price_per_1m: null,
 }
 
 const toast = {
@@ -372,11 +374,11 @@ describe("useReferenceDataWorkbench", () => {
     savePricing.mutateAsync.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("rate failed"))
     const { result } = renderHook(() => useReferenceDataWorkbench())
 
-    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "1", completion: "2", cache: "0.5" })
+    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "" })
     act(() => {
       result.current.updateDraft("configured-model", "prompt", "3")
     })
-    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "3", completion: "2", cache: "0.5" })
+    expect(result.current.getDraft("configured-model")).toEqual({ prompt: "3", completion: "2", cache: "0.5", cacheWrite: "", cacheWrite1h: "" })
 
     await act(async () => {
       await result.current.saveRate("configured-model")
@@ -386,6 +388,8 @@ describe("useReferenceDataWorkbench", () => {
       prompt_price_per_1m: 3,
       completion_price_per_1m: 2,
       cache_price_per_1m: 0.5,
+      cache_write_price_per_1m: null,
+      cache_write_1h_price_per_1m: null,
     })
     expect(toast.success).toHaveBeenCalledWith("configured-model cost rate saved")
     expect(result.current.savingModel).toBeNull()

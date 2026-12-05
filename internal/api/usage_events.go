@@ -84,16 +84,28 @@ var usageEventsCSVHeader = []string{
 	"canonical_cache_write_tokens",
 	"canonical_unclassified_tokens",
 	"canonical_total_tokens",
+	"response_model",
+	"effective_service_tier",
+	"upstream_service_tier",
+	"cache_write_5m_tokens",
+	"cache_write_1h_tokens",
+	"upstream_cost_usd",
+	"upstream_cost_is_byok",
+	"upstream_inference_cost_usd",
 }
 
 type usageAttemptFactsPayload struct {
-	Generate            *bool                         `json:"generate"`
-	Stream              *bool                         `json:"stream"`
-	RequestServiceTier  *string                       `json:"request_service_tier"`
-	ResponseServiceTier *string                       `json:"response_service_tier"`
-	OutputTPS           *float64                      `json:"output_tps"`
-	EndToEndOutputTPS   *float64                      `json:"end_to_end_output_tps"`
-	Accounting          usageAttemptAccountingPayload `json:"accounting"`
+	Generate             *bool                            `json:"generate"`
+	Stream               *bool                            `json:"stream"`
+	RequestServiceTier   *string                          `json:"request_service_tier"`
+	ResponseServiceTier  *string                          `json:"response_service_tier"`
+	EffectiveServiceTier *string                          `json:"effective_service_tier"`
+	UpstreamServiceTier  *string                          `json:"upstream_service_tier"`
+	ResponseModel        *string                          `json:"response_model"`
+	UpstreamCost         *usageAttemptUpstreamCostPayload `json:"upstream_cost"`
+	OutputTPS            *float64                         `json:"output_tps"`
+	EndToEndOutputTPS    *float64                         `json:"end_to_end_output_tps"`
+	Accounting           usageAttemptAccountingPayload    `json:"accounting"`
 }
 
 type usageAttemptAccountingPayload struct {
@@ -106,10 +118,18 @@ type usageAttemptAccountingPayload struct {
 }
 
 type usageAttemptInputPayload struct {
-	TotalTokens      *int64 `json:"total_tokens"`
-	UncachedTokens   *int64 `json:"uncached_tokens"`
-	CacheReadTokens  *int64 `json:"cache_read_tokens"`
-	CacheWriteTokens *int64 `json:"cache_write_tokens"`
+	TotalTokens        *int64 `json:"total_tokens"`
+	UncachedTokens     *int64 `json:"uncached_tokens"`
+	CacheReadTokens    *int64 `json:"cache_read_tokens"`
+	CacheWriteTokens   *int64 `json:"cache_write_tokens"`
+	CacheWrite5mTokens *int64 `json:"cache_write_5m_tokens"`
+	CacheWrite1hTokens *int64 `json:"cache_write_1h_tokens"`
+}
+
+type usageAttemptUpstreamCostPayload struct {
+	CostUSD                  *float64 `json:"cost_usd"`
+	IsBYOK                   *bool    `json:"is_byok"`
+	UpstreamInferenceCostUSD *float64 `json:"upstream_inference_cost_usd"`
 }
 
 type usageAttemptOutputPayload struct {
@@ -275,6 +295,14 @@ func encodeUsageEventsCSV(events []usageEventPayload) ([]byte, error) {
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWriteTokens),
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.UnclassifiedTokens),
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.TotalTokens),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.ResponseModel),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.EffectiveServiceTier),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.UpstreamServiceTier),
+			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWrite5mTokens),
+			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWrite1hTokens),
+			formatUsageEventsCSVFloat(upstreamCostField(event.AttemptFacts.UpstreamCost, func(c *usageAttemptUpstreamCostPayload) *float64 { return c.CostUSD })),
+			formatUsageEventsCSVBool(upstreamCostIsBYOK(event.AttemptFacts.UpstreamCost)),
+			formatUsageEventsCSVFloat(upstreamCostField(event.AttemptFacts.UpstreamCost, func(c *usageAttemptUpstreamCostPayload) *float64 { return c.UpstreamInferenceCostUSD })),
 		}); err != nil {
 			return nil, err
 		}
@@ -305,6 +333,34 @@ func formatUsageEventsCSVFloat(value *float64) string {
 		return ""
 	}
 	return strconv.FormatFloat(*value, 'f', -1, 64)
+}
+
+func formatUsageEventsCSVBool(value *bool) string {
+	if value == nil {
+		return ""
+	}
+	return strconv.FormatBool(*value)
+}
+
+func safeUsageEventsCSVOptionalText(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return safeUsageEventsCSVText(*value)
+}
+
+func upstreamCostField(cost *usageAttemptUpstreamCostPayload, field func(*usageAttemptUpstreamCostPayload) *float64) *float64 {
+	if cost == nil {
+		return nil
+	}
+	return field(cost)
+}
+
+func upstreamCostIsBYOK(cost *usageAttemptUpstreamCostPayload) *bool {
+	if cost == nil {
+		return nil
+	}
+	return cost.IsBYOK
 }
 
 func safeUsageEventsCSVText(value string) string {
@@ -414,22 +470,36 @@ func buildUsageEventsCSVPayload(rows []repodto.UsageEventRecord, resolver usageI
 }
 
 func mapUsageAttemptFactsPayload(facts repodto.UsageAttemptFacts) usageAttemptFactsPayload {
+	var upstreamCost *usageAttemptUpstreamCostPayload
+	if facts.UpstreamCost != nil {
+		upstreamCost = &usageAttemptUpstreamCostPayload{
+			CostUSD:                  facts.UpstreamCost.CostUSD,
+			IsBYOK:                   facts.UpstreamCost.IsBYOK,
+			UpstreamInferenceCostUSD: facts.UpstreamCost.UpstreamInferenceCostUSD,
+		}
+	}
 	return usageAttemptFactsPayload{
-		Generate:            facts.Generate,
-		Stream:              facts.Stream,
-		RequestServiceTier:  facts.RequestServiceTier,
-		ResponseServiceTier: facts.ResponseServiceTier,
-		OutputTPS:           facts.OutputTPS,
-		EndToEndOutputTPS:   facts.EndToEndOutputTPS,
+		Generate:             facts.Generate,
+		Stream:               facts.Stream,
+		RequestServiceTier:   facts.RequestServiceTier,
+		ResponseServiceTier:  facts.ResponseServiceTier,
+		EffectiveServiceTier: facts.EffectiveServiceTier,
+		UpstreamServiceTier:  facts.UpstreamServiceTier,
+		ResponseModel:        facts.ResponseModel,
+		UpstreamCost:         upstreamCost,
+		OutputTPS:            facts.OutputTPS,
+		EndToEndOutputTPS:    facts.EndToEndOutputTPS,
 		Accounting: usageAttemptAccountingPayload{
 			State:       facts.Accounting.State,
 			Quality:     facts.Accounting.Quality,
 			TotalTokens: facts.Accounting.TotalTokens,
 			Input: usageAttemptInputPayload{
-				TotalTokens:      facts.Accounting.Input.TotalTokens,
-				UncachedTokens:   facts.Accounting.Input.UncachedTokens,
-				CacheReadTokens:  facts.Accounting.Input.CacheReadTokens,
-				CacheWriteTokens: facts.Accounting.Input.CacheWriteTokens,
+				TotalTokens:        facts.Accounting.Input.TotalTokens,
+				UncachedTokens:     facts.Accounting.Input.UncachedTokens,
+				CacheReadTokens:    facts.Accounting.Input.CacheReadTokens,
+				CacheWriteTokens:   facts.Accounting.Input.CacheWriteTokens,
+				CacheWrite5mTokens: facts.Accounting.Input.CacheWrite5mTokens,
+				CacheWrite1hTokens: facts.Accounting.Input.CacheWrite1hTokens,
 			},
 			Output: usageAttemptOutputPayload{
 				TotalTokens:        facts.Accounting.Output.TotalTokens,

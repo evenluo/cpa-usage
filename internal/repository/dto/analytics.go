@@ -28,6 +28,14 @@ type AnalyticsSummary struct {
 	CacheReadShareState   string
 	EstimatedCacheSavings *float64
 	Accounting            AnalyticsAccountingSummary
+	// UpstreamCost sums upstream-reported cost; it is never mixed into the
+	// local TotalCost estimate.
+	UpstreamCost AnalyticsUpstreamCost
+}
+
+type AnalyticsUpstreamCost struct {
+	TotalUSD float64
+	Attempts int64
 }
 
 type AnalyticsAccountingSummary struct {
