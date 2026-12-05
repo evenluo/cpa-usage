@@ -3,23 +3,22 @@ import apiKeyAliasTargetsFixture from "@/test/contracts/api_key_alias_targets_pa
 import usageIdentitiesFixture from "@/test/contracts/usage_identities_page.json"
 import type { APIKeyAliasTarget, KeyIdentity, PricingEntry } from "@/types/api"
 import {
-  beginKeyAliasDraft,
   buildCostRateSaveCommand,
   buildCostRateModels,
   buildCostRateSavePayload,
   buildKeyAliasClearCommand,
   buildKeyAliasSaveCommand,
   buildPricingMap,
-  canSaveKeyAlias,
   countAliasedRows,
+  countAliasUses,
   countMissingCostRates,
   filterKeyAliasRows,
-  getCostRateDraft,
-  keyAliasScopeDescription,
-  nextCostRateDrafts,
+  costRateDraftFromEntry,
+  filterCostRateModels,
+  isCostRateDraftChanged,
+  resolveKeyAliasEdit,
   normalizeAccountKeyRows,
   normalizeAPIKeyRows,
-  selectKeyAliasRows,
   validateCostRateDraft,
   hasServiceTierRates,
 } from "./model"
@@ -140,20 +139,35 @@ describe("Reference Data feature model", () => {
     expect(filterKeyAliasRows(rows, "oauth")).toEqual([rows[1]])
   })
 
-  it("rejects empty Key Alias saves while keeping clear as a separate action", () => {
-    expect(canSaveKeyAlias("  ")).toBe(false)
-    expect(canSaveKeyAlias("Alpha Ops")).toBe(true)
+  it("narrows Key Alias rows to unnamed ones before searching", () => {
+    const rows = [...normalizeAPIKeyRows([apiKey, { ...apiKey, id: "sk-beta", identity: "sk-beta-trace", displayName: "sk-beta-trace", alias: "" }])]
+
+    expect(filterKeyAliasRows(rows, "", "unnamed").map((row) => row.id)).toEqual(["sk-beta"])
+    expect(filterKeyAliasRows(rows, "alpha", "unnamed")).toEqual([])
+    expect(filterKeyAliasRows(rows, "", "all")).toHaveLength(2)
+  })
+
+  it("resolves an inline alias edit into save, clear, or no change", () => {
+    expect(resolveKeyAliasEdit({ alias: "" }, "  Alpha Ops ")).toEqual({ kind: "save", alias: "Alpha Ops" })
+    expect(resolveKeyAliasEdit({ alias: "Alpha" }, "Beta")).toEqual({ kind: "save", alias: "Beta" })
+    expect(resolveKeyAliasEdit({ alias: "Alpha" }, " Alpha ")).toEqual({ kind: "unchanged" })
+    expect(resolveKeyAliasEdit({ alias: "Alpha" }, "  ")).toEqual({ kind: "clear" })
+    expect(resolveKeyAliasEdit({ alias: "" }, "  ")).toEqual({ kind: "unchanged" })
     expect(countAliasedRows([{ alias: "Alpha" }, { alias: "" }])).toBe(1)
   })
 
-  it("builds Key Alias scope, draft, save, and clear commands", () => {
+  it("counts alias uses case-insensitively, skipping unnamed rows", () => {
+    const uses = countAliasUses([{ alias: "Cursor" }, { alias: " cursor" }, { alias: "Laptop" }, { alias: "" }])
+
+    expect(uses.get("cursor")).toBe(2)
+    expect(uses.get("laptop")).toBe(1)
+    expect(uses.size).toBe(2)
+  })
+
+  it("builds Key Alias save and clear commands per scope", () => {
     const apiRows = normalizeAPIKeyRows([apiKey])
     const accountRows = normalizeAccountKeyRows([accountKey])
 
-    expect(selectKeyAliasRows("api-key", apiRows, accountRows)).toBe(apiRows)
-    expect(selectKeyAliasRows("account", apiRows, accountRows)).toBe(accountRows)
-    expect(keyAliasScopeDescription("api-key")).toBe("Labels for API keys")
-    expect(beginKeyAliasDraft(apiRows[0])).toEqual({ editingId: "sk-alpha", draftAlias: "Alpha Alias" })
     expect(buildKeyAliasSaveCommand("api-key", apiRows[0], "New Alias")).toEqual({
       valid: true,
       scope: "api-key",
@@ -181,12 +195,24 @@ describe("Reference Data feature model", () => {
 
     expect(models).toEqual(["missing-model", "configured-model"])
     expect(countMissingCostRates(models, pricingMap)).toBe(1)
-    expect(getCostRateDraft("configured-model", pricingMap, {})).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "", ...emptyTierDrafts })
-    expect(getCostRateDraft("missing-model", pricingMap, {})).toEqual({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
-    expect(getCostRateDraft("configured-model", pricingMap, { "configured-model": { prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts } })).toEqual({ prompt: "3", completion: "4", cache: "5", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
-    expect(nextCostRateDrafts("configured-model", pricingMap, {}, "prompt", "9")).toEqual({
-      "configured-model": { prompt: "9", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "", ...emptyTierDrafts },
-    })
+    expect(costRateDraftFromEntry(pricingMap.get("configured-model"))).toEqual({ prompt: "1", completion: "2", cache: "0.5", cacheWrite: "0.625", cacheWrite1h: "", ...emptyTierDrafts })
+    expect(costRateDraftFromEntry(undefined)).toEqual({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })
+  })
+
+  it("filters Cost Rate models by search and missing rate", () => {
+    const models = buildCostRateModels(["missing-model", "configured-model"], [configuredPricing])
+    const pricingMap = buildPricingMap([configuredPricing])
+
+    expect(filterCostRateModels(models, pricingMap, "", "missing")).toEqual(["missing-model"])
+    expect(filterCostRateModels(models, pricingMap, "CONFIG", "all")).toEqual(["configured-model"])
+    expect(filterCostRateModels(models, pricingMap, "config", "missing")).toEqual([])
+  })
+
+  it("detects Cost Rate draft changes ignoring surrounding whitespace", () => {
+    const baseline = costRateDraftFromEntry(configuredPricing)
+
+    expect(isCostRateDraftChanged({ ...baseline, prompt: " 1 " }, baseline)).toBe(false)
+    expect(isCostRateDraftChanged({ ...baseline, flexPrompt: "0.5" }, baseline)).toBe(true)
   })
 
   it("requires complete non-negative Cost Rate drafts before building save payloads", () => {
@@ -242,14 +268,14 @@ describe("Cost Rate service tiers", () => {
   }
 
   it("drafts tier rates from stored pricing and reports whether any are set", () => {
-    const draft = getCostRateDraft("gpt-5", buildPricingMap([tieredPricing]), {})
+    const draft = costRateDraftFromEntry(tieredPricing)
     expect(draft).toMatchObject({ priorityPrompt: "2.5", priorityCompletion: "20", priorityCache: "0.25", priorityCacheWrite: "", flexPrompt: "" })
     expect(hasServiceTierRates(draft)).toBe(true)
-    expect(hasServiceTierRates(getCostRateDraft("other", buildPricingMap([tieredPricing]), {}))).toBe(false)
+    expect(hasServiceTierRates(costRateDraftFromEntry(undefined))).toBe(false)
   })
 
   it("saves empty tiers as null and rejects negative tier rates", () => {
-    const draft = getCostRateDraft("gpt-5", buildPricingMap([tieredPricing]), {})
+    const draft = costRateDraftFromEntry(tieredPricing)
     expect(buildCostRateSaveCommand("gpt-5", draft)).toEqual({
       valid: true,
       payload: { ...tieredPricing, flex: null },

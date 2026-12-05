@@ -101,9 +101,9 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
   const selectedCount = preview ? selectedPriceSyncEntries(preview.models, selected).length : 0
 
   return (
-    <div className="mb-4 space-y-3 rounded-lg border border-border p-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">Sync from catalog</span>
+        <span className="text-sm font-medium">Catalog</span>
         <div role="radiogroup" aria-label="Price catalog" className="flex gap-1">
           {PRICE_SYNC_SOURCES.map((option) => (
             <button
@@ -128,7 +128,6 @@ export function PriceSyncPanel({ onApplied }: PriceSyncPanelProps) {
         <Button type="button" size="sm" variant="outline" disabled={previewMutation.isPending} onClick={() => void loadPreview()}>
           {previewMutation.isPending ? "Loading…" : "Preview changes"}
         </Button>
-        <span className="text-xs text-muted-foreground">Nothing is saved until you apply.</span>
       </div>
 
       {stale ? (
