@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { formatDate } from "@/lib/format"
 
@@ -7,7 +7,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
 }))
 
-import { IngestionObservations, RollupCoverage } from "./operations.lazy"
+import { CPAInstanceIdentity, CPAInstanceMismatchBanner, IngestionObservations, LiveConcurrency, RollupCoverage } from "./operations.lazy"
 
 afterEach(cleanup)
 
@@ -59,5 +59,70 @@ describe("Operations ingestion observations", () => {
 
     expect(screen.getByText("Ingestion metrics unavailable")).toBeInTheDocument()
     expect(screen.getByText("Couldn't load metrics.")).toBeInTheDocument()
+  })
+})
+
+describe("Operations CPA instance guard", () => {
+  it("renders nothing unless a different instance answered", () => {
+    const { container } = render(<CPAInstanceMismatchBanner instance={{ state: "verified", bound_server_id: "20fb88e4-73ab" }} isPending={false} onConfirm={vi.fn()} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("lets the operator keep the binding or switch only after confirming", () => {
+    const onConfirm = vi.fn()
+    render(<CPAInstanceMismatchBanner
+      instance={{ state: "mismatch", bound_server_id: "aaaaaaaa-1111", observed_server_id: "bbbbbbbb-2222" }}
+      isPending={false}
+      onConfirm={onConfirm}
+    />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("A different CPA instance is answering")
+    fireEvent.click(screen.getByRole("button", { name: "Keep aaaaaaaa and retry" }))
+    expect(onConfirm).toHaveBeenLastCalledWith("aaaaaaaa-1111")
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to bbbbbbbb" }))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "Confirm switch" }))
+    expect(onConfirm).toHaveBeenLastCalledWith("bbbbbbbb-2222")
+  })
+
+  it("offers only keeping the binding when the answering CPA has no identity", () => {
+    render(<CPAInstanceMismatchBanner instance={{ state: "mismatch", bound_server_id: "aaaaaaaa-1111" }} isPending={false} onConfirm={vi.fn()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent("without server identity")
+    expect(screen.getByRole("button", { name: "Keep aaaaaaaa and retry" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Switch to/ })).not.toBeInTheDocument()
+  })
+
+  it("explains an unverifiable older CPA without claiming a mismatch", () => {
+    render(<CPAInstanceIdentity instance={{ state: "unsupported" }} isLoading={false} isError={false} />)
+    expect(screen.getByText("Not verifiable")).toBeInTheDocument()
+    expect(screen.getByText(/v8\.1\.0/)).toBeInTheDocument()
+  })
+})
+
+describe("Operations live concurrency", () => {
+  const now = new Date("2026-12-05T06:30:00Z")
+
+  it("shows totals, oldest age and provider breakdown", () => {
+    render(<LiveConcurrency
+      isLoading={false}
+      isError={false}
+      now={now}
+      payload={{ supported: true, in_flight: 4, oldest_started_at: "2026-12-05T06:29:30Z", by_provider: [{ provider: "claude", in_flight: 3 }, { provider: "codex", in_flight: 1 }], observed_at: "2026-12-05T06:30:00Z" }}
+    />)
+    expect(screen.getByText("4")).toBeInTheDocument()
+    expect(screen.getByText("Oldest running 30s")).toBeInTheDocument()
+    expect(screen.getByRole("list", { name: "In-flight requests by provider" })).toHaveTextContent("claude3")
+  })
+
+  it("says ingestion is paused on an instance mismatch", () => {
+    render(<LiveConcurrency isLoading={false} isError now={now} isInstanceMismatch payload={undefined} />)
+    expect(screen.getByText("Paused: a different CPA instance is answering.")).toBeInTheDocument()
+  })
+
+  it("keeps an older CPA distinct from zero concurrency", () => {
+    render(<LiveConcurrency isLoading={false} isError={false} now={now} payload={{ supported: false, in_flight: 0, by_provider: [], observed_at: "2026-12-05T06:30:00Z" }} />)
+    expect(screen.getByText("Requires CPA v8.0.70 or later.")).toBeInTheDocument()
+    expect(screen.queryByText("0")).not.toBeInTheDocument()
   })
 })

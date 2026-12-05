@@ -11,5 +11,6 @@ func All() []any {
 		&KeyAlias{},
 		&UsageRollupBackfillState{},
 		&UsageRollupHourly{},
+		&CPAInstanceBinding{},
 	}
 }

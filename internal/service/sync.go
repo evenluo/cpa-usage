@@ -50,16 +50,30 @@ type SyncService struct {
 }
 
 func NewSyncService(db *gorm.DB, cfg config.Config) *SyncService {
+	return NewInstanceGuardedSyncService(db, cfg, nil)
+}
+
+// NewInstanceGuardedSyncService builds the sync service whose CPA metadata reads
+// are admitted by guard; a nil guard disables instance verification.
+func NewInstanceGuardedSyncService(db *gorm.DB, cfg config.Config, guard *cpa.InstanceGuard) *SyncService {
 	return NewSyncServiceWithOptions(db, SyncServiceOptions{
 		BaseURL:       cfg.CPABaseURL,
-		Client:        cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify),
-		RedisQueue:    cpa.NewRedisQueueClientWithOptions(RedisQueueOptionsFromConfig(cfg)),
+		Client:        cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify).WithInstanceGuard(guard),
+		RedisQueue:    cpa.NewRedisQueueClientWithOptions(InstanceGuardedRedisQueueOptions(cfg, guard)),
 		RedisQueueKey: cfg.RedisQueueKey,
 	})
 }
 
 // RedisQueueOptionsFromConfig is shared by the LPOP drain and the SUBSCRIBE
 // runner so both reach the same CPA management data stream.
+// InstanceGuardedRedisQueueOptions is RedisQueueOptionsFromConfig with the
+// shared instance guard admitting HTTP fallback queue responses.
+func InstanceGuardedRedisQueueOptions(cfg config.Config, guard *cpa.InstanceGuard) cpa.RedisQueueOptions {
+	opts := RedisQueueOptionsFromConfig(cfg)
+	opts.InstanceGuard = guard
+	return opts
+}
+
 func RedisQueueOptionsFromConfig(cfg config.Config) cpa.RedisQueueOptions {
 	return cpa.RedisQueueOptions{
 		BaseURL:       cfg.CPABaseURL,

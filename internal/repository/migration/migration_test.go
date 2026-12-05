@@ -54,6 +54,7 @@ func TestOrderedMigrationsPreservesExecutionOrder(t *testing.T) {
 		"20261103_add_usage_identity_auth_renewal",
 		"20261205_add_usage_upstream_observation_fields",
 		"20261205_add_usage_identity_credential_error",
+		"20261205_create_cpa_instance_bindings",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("expected ordered migrations %v, got %v", want, got)
@@ -125,6 +126,7 @@ func TestOpenDatabaseRunsSchemaMigrationsAndAddsUsageEventRedisFields(t *testing
 		"20261103_add_usage_identity_auth_renewal",
 		"20261205_add_usage_identity_credential_error",
 		"20261205_add_usage_upstream_observation_fields",
+		"20261205_create_cpa_instance_bindings",
 	}
 	if len(versions) != len(expected) {
 		t.Fatalf("expected migration versions %v, got %v", expected, versions)

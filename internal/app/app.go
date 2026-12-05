@@ -107,15 +107,23 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		return nil, err
 	}
 
-	syncService := service.NewSyncService(db, cfg)
-	backgroundPoller := poller.NewRedisDrain(syncService, poller.RedisDrainConfig{
+	cpaClient := cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify)
+	instanceGuard, err := cpa.NewInstanceGuard(context.Background(), repository.NewCPAInstanceBindingStore(db), cpaClient)
+	if err != nil {
+		_ = closeGormDB(db)
+		_ = logCloser.Close()
+		return nil, err
+	}
+	cpaClient.WithInstanceGuard(instanceGuard)
+	syncService := service.NewInstanceGuardedSyncService(db, cfg, instanceGuard)
+	backgroundPoller := poller.NewRedisDrain(newInstanceGuardedRedisSyncer(syncService, instanceGuard), poller.RedisDrainConfig{
 		IdleInterval: cfg.RedisQueueIdleInterval,
 		ErrorBackoff: cfg.RedisQueueErrorBackoff,
 	})
 	redisSubscriptions := poller.NewRedisSubscriptions(
-		cpa.NewRedisQueueClientWithOptions(service.RedisQueueOptionsFromConfig(cfg)),
-		syncService,
-		syncService,
+		cpa.NewRedisQueueClientWithOptions(service.InstanceGuardedRedisQueueOptions(cfg, instanceGuard)),
+		newInstanceGuardedSubscriptionSink(syncService, instanceGuard),
+		newInstanceGuardedCredentialErrorSink(syncService, instanceGuard),
 		poller.RedisSubscriptionsConfig{
 			BatchSize:    cfg.RedisQueueBatchSize,
 			RetryBackoff: time.Second,
@@ -144,7 +152,6 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		RetryBackoff: cfg.UsageRollupBackfillErrorBackoff,
 	})
 	keyAliasService := service.NewKeyAliasService(db)
-	cpaClient := cpa.NewClient(cfg.CPABaseURL, cfg.CPAManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify)
 	if cfg.TLSSkipVerify {
 		slog.Warn("TLS certificate verification is disabled for CPA and Redis queue connections", "cpa_base_url", cfg.CPABaseURL)
 	}
@@ -194,7 +201,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		authConfig,
 		authHandler,
 		cfg.AppBasePath,
-		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance},
+		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient)},
 	)
 	appInstance.Server = &http.Server{
 		Addr:    ":" + cfg.AppPort,

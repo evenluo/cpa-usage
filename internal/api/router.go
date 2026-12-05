@@ -88,6 +88,7 @@ type OptionalProviders struct {
 	ModelSupport   ModelSupportProvider
 	RollupBackfill RollupBackfillStatusProvider
 	Metrics        MetricsProvider
+	CPAInstance    *CPAInstanceProvider
 }
 
 type syncUserMessageError interface {
@@ -142,6 +143,7 @@ func NewRouter(
 	registerModelSupportRoute(protected, optionalProviders.ModelSupport)
 	registerPricingRoutes(protected, pricingProvider)
 	registerQuotaRoutes(protected, optionalProviders.Quota)
+	registerCPAInstanceRoutes(protected, optionalProviders.CPAInstance)
 
 	if staticFS != nil {
 		if indexFile, err := staticFS.Open("index.html"); err == nil {

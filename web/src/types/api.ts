@@ -727,3 +727,30 @@ export interface UsageOverviewResponse {
 export interface RequestHealthResponse {
   service_health: ServiceHealth
 }
+
+export type CPAInstanceState = "pending" | "verified" | "unsupported" | "mismatch"
+
+/** GET /api/v1/cpa/instance: the CPA server ID this database is bound to. */
+export interface CPAInstancePayload {
+  state: CPAInstanceState
+  bound_server_id?: string
+  bound_at?: string
+  observed_server_id?: string
+  last_verified_at?: string
+  mismatch_at?: string
+  last_probe_error?: string
+}
+
+export interface CPAInFlightProviderCount {
+  provider: string
+  in_flight: number
+}
+
+/** GET /api/v1/cpa/in-flight: live CPA request counts; supported=false means CPA < v8.0.70. */
+export interface CPAInFlightPayload {
+  supported: boolean
+  in_flight: number
+  oldest_started_at?: string
+  by_provider: CPAInFlightProviderCount[]
+  observed_at: string
+}
