@@ -1,6 +1,6 @@
 # CPA Usage
 
-[![Release](https://github.com/evenluo/cpa-usage/actions/workflows/release.yml/badge.svg)](https://github.com/evenluo/cpa-usage/actions/workflows/release.yml)
+[![Verify](https://github.com/evenluo/cpa-usage/actions/workflows/verify.yml/badge.svg)](https://github.com/evenluo/cpa-usage/actions/workflows/verify.yml)
 [![Latest tag](https://img.shields.io/github/v/tag/evenluo/cpa-usage?sort=semver)](https://github.com/evenluo/cpa-usage/tags)
 [![License: MIT](https://img.shields.io/github/license/evenluo/cpa-usage)](LICENSE)
 [![Security](https://img.shields.io/badge/security-policy-2ea44f)](SECURITY.md)
@@ -91,6 +91,7 @@ Deployment docs:
 
 - [Dokploy release chain](docs/deploy/dokploy-release.md)
 - [Self-hosted shared login](docs/deploy/self-hosted-shared-login.md)
+- [Operations (pricing seed, cache-column recovery)](docs/deploy/operations.md)
 
 For Dokploy, set environment-specific values in Dokploy, not in git:
 

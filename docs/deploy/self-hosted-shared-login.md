@@ -44,6 +44,8 @@ export AUTH_SESSION_COOKIE_NAME=cpa_usage_session
 export AUTH_SESSION_COOKIE_DOMAIN=<your-cpa-host>
 ```
 
+`MANAGEMENT_PASSWORD` is also required: it is the fallback for `AUTH_SESSION_SECRET`.
+
 `AUTH_SESSION_COOKIE_PATH` is fixed to `/` in that compose file because `/usage` must share the cookie with the root-path CPA service.
 
 ## Verification
