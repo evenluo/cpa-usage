@@ -43,14 +43,15 @@ func TestPreviewPriceSyncDiffsOnlyCatalogStatedRates(t *testing.T) {
 			"input_cost_per_token_priority": 2.5e-06, "output_cost_per_token_priority": 2e-05},
 		"claude-sonnet-4-5": {"input_cost_per_token": 3e-06, "output_cost_per_token": 1.5e-05, "cache_read_input_token_cost": 3e-07,
 			"cache_creation_input_token_cost": 3.75e-06},
-		"no-cache-model": {"input_cost_per_token": 2e-06, "output_cost_per_token": 4e-06}
+		"no-cache-model": {"input_cost_per_token": 2e-06, "output_cost_per_token": 4e-06},
+		"Long-Model": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "cache_read_input_token_cost": 1e-07, "input_cost_per_token_above_272k_tokens": 2e-06}
 	}`), time.Unix(100, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	manual1h := 7.0
 	pricing := priceSyncPricingStub{
-		used: []string{"gpt-5", "no-cache-model", "unknown-model", "claude-sonnet-4-5"},
+		used: []string{"gpt-5", "no-cache-model", "unknown-model", "claude-sonnet-4-5", "long-model"},
 		settings: []entities.ModelPriceSetting{
 			// Matches the catalog except for the priority rates it lacks.
 			{Model: "gpt-5", PromptPricePer1M: 1.25, CompletionPricePer1M: 10, CachePricePer1M: 0.125},
@@ -63,7 +64,7 @@ func TestPreviewPriceSyncDiffsOnlyCatalogStatedRates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.Source != "litellm" || preview.CatalogModels != 3 || !preview.FetchedAt.Equal(time.Unix(100, 0)) {
+	if preview.Source != "litellm" || preview.CatalogModels != 4 || !preview.FetchedAt.Equal(time.Unix(100, 0)) {
 		t.Fatalf("preview header: %+v", preview)
 	}
 	byModel := map[string]servicedto.PriceSyncModel{}
@@ -72,7 +73,8 @@ func TestPreviewPriceSyncDiffsOnlyCatalogStatedRates(t *testing.T) {
 		byModel[model.Model] = model
 		order = append(order, model.Model)
 	}
-	if !reflect.DeepEqual(order, []string{"claude-sonnet-4-5", "gpt-5", "no-cache-model", "stored-only", "unknown-model"}) {
+	// stored-only is not a used model, so UpdatePricing would reject it.
+	if !reflect.DeepEqual(order, []string{"claude-sonnet-4-5", "gpt-5", "long-model", "no-cache-model", "unknown-model"}) {
 		t.Fatalf("models: %v", order)
 	}
 	gpt := byModel["gpt-5"]
@@ -88,11 +90,12 @@ func TestPreviewPriceSyncDiffsOnlyCatalogStatedRates(t *testing.T) {
 	if fresh.Status != servicedto.PriceSyncStatusNew || fresh.Current != nil || fresh.Proposed.CachePricePer1M != 2 || len(fresh.Notes) != 1 {
 		t.Fatalf("new model: %+v", fresh)
 	}
+	if long := byModel["long-model"]; long.Status != servicedto.PriceSyncStatusNew || long.CatalogKey != "Long-Model" ||
+		!reflect.DeepEqual(long.Notes, []string{"catalog also lists long-context rates; Cost uses these base rates for every request", "matched catalog entry Long-Model case-insensitively"}) {
+		t.Fatalf("long-model: %+v", long)
+	}
 	if byModel["unknown-model"].Status != servicedto.PriceSyncStatusNotFound || byModel["unknown-model"].Proposed != nil {
 		t.Fatalf("unknown: %+v", byModel["unknown-model"])
-	}
-	if byModel["stored-only"].Status != servicedto.PriceSyncStatusNotFound || byModel["stored-only"].Current == nil {
-		t.Fatalf("stored-only: %+v", byModel["stored-only"])
 	}
 
 	if _, err := NewPriceSyncService(pricing, catalogFetcherStub{err: errors.New("offline")}).PreviewPriceSync(context.Background(), pricecatalog.SourceLiteLLM); err == nil {

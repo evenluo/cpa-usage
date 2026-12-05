@@ -33,8 +33,9 @@ const rows: PriceSyncModel[] = [
 ]
 
 describe("price sync preview model", () => {
-  it("preselects only new rates so stored rates are overwritten by opt-in", () => {
+  it("preselects only unflagged new rates so stored rates are overwritten by opt-in", () => {
     expect([...defaultPriceSyncSelection(rows)]).toEqual(["new-model"])
+    expect([...defaultPriceSyncSelection([{ ...rows[1], notes: ["matched case-insensitively"] }])]).toEqual([])
   })
 
   it("applies only checked new or changed rows with their proposed rates", () => {

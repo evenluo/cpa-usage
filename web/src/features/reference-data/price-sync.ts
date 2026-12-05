@@ -52,11 +52,14 @@ export function isPriceSyncApplicable(row: PriceSyncModel): boolean {
 }
 
 /**
- * New rates are preselected; changes to stored (possibly manual) rates start
- * unselected so the operator opts in to each overwrite.
+ * New rates without notes are preselected; changes to stored (possibly
+ * manual) rates and rows the server flagged start unselected so the operator
+ * opts in to each.
  */
 export function defaultPriceSyncSelection(rows: PriceSyncModel[]): Set<string> {
-  return new Set(rows.filter((row) => row.status === "new" && row.proposed !== null).map((row) => row.model))
+  return new Set(
+    rows.filter((row) => row.status === "new" && row.proposed !== null && row.notes.length === 0).map((row) => row.model),
+  )
 }
 
 export function selectedPriceSyncEntries(rows: PriceSyncModel[], selected: Set<string>): PricingEntry[] {

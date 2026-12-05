@@ -18,7 +18,14 @@ func ParseLiteLLM(body []byte, fetchedAt time.Time) (*Catalog, error) {
 		return nil, fmt.Errorf("parse litellm catalog: %w", err)
 	}
 	catalog := newCatalog(SourceLiteLLM, fetchedAt)
-	for key, raw := range entries {
+	keys := make([]string, 0, len(entries))
+	for key := range entries {
+		keys = append(keys, key)
+	}
+	// Sorted so a case-insensitive collision resolves deterministically.
+	sort.Strings(keys)
+	for _, key := range keys {
+		raw := entries[key]
 		if key == "sample_spec" || strings.Contains(key, "/") {
 			continue
 		}
@@ -35,8 +42,15 @@ func ParseLiteLLM(body []byte, fetchedAt time.Time) (*Catalog, error) {
 			return &rate
 		}
 		prompt, completion := perToken("input_cost_per_token"), perToken("output_cost_per_token")
-		if prompt == nil || completion == nil {
+		if prompt == nil || completion == nil || !pricedEntry(*prompt, *completion) {
 			continue
+		}
+		longContext := false
+		for name := range fields {
+			if strings.Contains(name, "_cost_") && strings.Contains(name, "_above_") && strings.HasSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, "_priority"), "_flex"), "_batches"), "_tokens") {
+				longContext = true
+				break
+			}
 		}
 		catalog.add(key, ModelPrice{
 			Key:          key,
@@ -57,6 +71,7 @@ func ParseLiteLLM(body []byte, fetchedAt time.Time) (*Catalog, error) {
 				Cache:      perToken("cache_read_input_token_cost_flex"),
 				CacheWrite: perToken("cache_creation_input_token_cost_flex"),
 			},
+			HasLongContextRates: longContext,
 		})
 	}
 	if catalog.Len() == 0 {
@@ -101,7 +116,7 @@ func ParseModelsDev(body []byte, fetchedAt time.Time) (*Catalog, error) {
 	for _, providerID := range providerIDs {
 		for modelID, model := range providers[providerID].Models {
 			cost := model.Cost
-			if cost == nil || cost.Input == nil || cost.Output == nil || !validRate(*cost.Input) || !validRate(*cost.Output) {
+			if cost == nil || cost.Input == nil || cost.Output == nil || !validRate(*cost.Input) || !validRate(*cost.Output) || !pricedEntry(*cost.Input, *cost.Output) {
 				continue
 			}
 			optional := func(value *float64) *float64 {

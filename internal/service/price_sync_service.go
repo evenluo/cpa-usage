@@ -26,8 +26,8 @@ type priceSyncService struct {
 	fetcher PriceCatalogFetcher
 }
 
-// NewPriceSyncService builds a read-only preview over the models that Cost
-// Rates cover: used models plus models that already have a stored rate.
+// NewPriceSyncService builds a read-only preview over the models a Cost Rate
+// can be saved for (the same used-model list UpdatePricing accepts).
 func NewPriceSyncService(pricing PricingProvider, fetcher PriceCatalogFetcher) PriceSyncProvider {
 	return &priceSyncService{pricing: pricing, fetcher: fetcher}
 }
@@ -46,12 +46,10 @@ func (s *priceSyncService) PreviewPriceSync(ctx context.Context, source pricecat
 		return nil, err
 	}
 	stored := make(map[string]entities.ModelPriceSetting, len(settings))
-	models := map[string]struct{}{}
 	for _, setting := range settings {
-		model := strings.TrimSpace(setting.Model)
-		stored[model] = setting
-		models[model] = struct{}{}
+		stored[strings.TrimSpace(setting.Model)] = setting
 	}
+	models := map[string]struct{}{}
 	for _, model := range usedModels {
 		if model = strings.TrimSpace(model); model != "" {
 			models[model] = struct{}{}
@@ -74,12 +72,16 @@ func (s *priceSyncService) PreviewPriceSync(ctx context.Context, source pricecat
 		if setting, ok := stored[model]; ok {
 			current = pricingInputFromSetting(setting)
 		}
-		price, found := catalog.Lookup(model)
+		price, found, exact := catalog.Lookup(model)
 		if !found {
 			preview.Models = append(preview.Models, servicedto.PriceSyncModel{Model: model, Status: servicedto.PriceSyncStatusNotFound, Current: current})
 			continue
 		}
-		preview.Models = append(preview.Models, diffCatalogPrice(model, current, price))
+		row := diffCatalogPrice(model, current, price)
+		if !exact {
+			row.Notes = append(row.Notes, "matched catalog entry "+price.Key+" case-insensitively")
+		}
+		preview.Models = append(preview.Models, row)
 	}
 	return preview, nil
 }
@@ -151,6 +153,9 @@ func diffCatalogPrice(model string, current *servicedto.UpdatePricingInput, pric
 	setOptional("flex.cache_price_per_1m", &proposed.Flex.CachePricePer1M, price.Flex.Cache)
 	setOptional("flex.cache_write_price_per_1m", &proposed.Flex.CacheWritePricePer1M, price.Flex.CacheWrite)
 
+	if price.HasLongContextRates {
+		notes = append(notes, "catalog also lists long-context rates; Cost uses these base rates for every request")
+	}
 	status := servicedto.PriceSyncStatusUnchanged
 	switch {
 	case current == nil:

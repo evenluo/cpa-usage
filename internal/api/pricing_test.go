@@ -332,6 +332,13 @@ func TestPriceSyncPreviewRoute(t *testing.T) {
 		t.Fatalf("unknown source: %d %s", resp.Code, resp.Body.String())
 	}
 
+	stub.err = fmt.Errorf("wrapped: %w", pricecatalog.ErrUnknownSource)
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sync/preview?source=litellm", nil))
+	if resp.Code != http.StatusBadRequest {
+		t.Fatalf("provider unknown source: %d %s", resp.Code, resp.Body.String())
+	}
+
 	stub.err = errors.New("dial tcp: timeout")
 	resp = httptest.NewRecorder()
 	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sync/preview?source=models.dev", nil))

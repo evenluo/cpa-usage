@@ -10,7 +10,7 @@ import {
   PRICE_SYNC_SOURCES,
   selectedPriceSyncEntries,
 } from "@/features/reference-data/price-sync"
-import { useApplyPriceSync, usePriceSyncPreview } from "@/hooks/usePricing"
+import { useApplyPriceSync, usePriceSyncPreview, usePricing } from "@/hooks/usePricing"
 import type { PriceSyncModel, PriceSyncPreview, PriceSyncSource } from "@/types/api"
 import { cn } from "@/lib/utils"
 
@@ -32,18 +32,30 @@ const STATUS_BADGES: Record<PriceSyncModel["status"], { label: string; variant: 
 export function PriceSyncPanel() {
   const toast = useToast()
   const [source, setSource] = useState<PriceSyncSource>("litellm")
-  const [preview, setPreview] = useState<PriceSyncPreview | null>(null)
+  const [taken, setTaken] = useState<{ preview: PriceSyncPreview; pricingVersion: unknown } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const previewMutation = usePriceSyncPreview()
   const applyMutation = useApplyPriceSync()
+  // React Query keeps the same data reference while refetches return equal
+  // data, so a new reference means the stored rates changed. A preview
+  // proposes full rows built from the rates stored when it was taken; once
+  // they change, applying it would undo those edits.
+  const pricingVersion: unknown = usePricing().data
+  const stale = taken !== null && taken.pricingVersion !== pricingVersion
+  const preview = stale ? null : (taken?.preview ?? null)
+
+  const clearPreview = () => {
+    setTaken(null)
+    setSelected(new Set())
+  }
 
   const loadPreview = async () => {
     try {
       const result = await previewMutation.mutateAsync(source)
-      setPreview(result)
+      setTaken({ preview: result, pricingVersion })
       setSelected(defaultPriceSyncSelection(result.models))
     } catch {
-      setPreview(null)
+      clearPreview()
     }
   }
 
@@ -63,12 +75,10 @@ export function PriceSyncPanel() {
     const result = await applyMutation.mutateAsync(entries)
     if (result.failed.length === 0) {
       toast.success(`Saved ${result.applied.length} cost rate${result.applied.length === 1 ? "" : "s"}`)
-      setPreview(null)
-      setSelected(new Set())
-      return
+    } else {
+      toast.error(`Saved ${result.applied.length}, failed ${result.failed.length}: ${result.failed.map((failure) => failure.model).join(", ")}`)
     }
-    toast.error(`Saved ${result.applied.length}, failed ${result.failed.length}: ${result.failed.map((failure) => failure.model).join(", ")}`)
-    setSelected(new Set(result.failed.map((failure) => failure.model)))
+    clearPreview()
   }
 
   const applicable = preview?.models.filter(isPriceSyncApplicable) ?? []
@@ -88,7 +98,10 @@ export function PriceSyncPanel() {
               role="radio"
               aria-checked={source === option.value}
               title={option.description}
-              onClick={() => setSource(option.value)}
+              onClick={() => {
+                setSource(option.value)
+                clearPreview()
+              }}
               className={cn(
                 "rounded-md border px-2 py-1 text-xs",
                 source === option.value ? "border-terracotta-500 bg-terracotta-500/10" : "border-border text-muted-foreground",
@@ -104,6 +117,10 @@ export function PriceSyncPanel() {
         <span className="text-xs text-muted-foreground">Nothing is saved until you apply.</span>
       </div>
 
+      {stale ? (
+        <p className="text-xs text-amber-700 dark:text-amber-300">Cost rates changed since this preview. Preview again before applying.</p>
+      ) : null}
+
       {previewMutation.isError ? (
         <p className="text-xs text-red-600">Couldn't load the catalog. {previewMutation.error instanceof Error ? previewMutation.error.message : ""}</p>
       ) : null}
@@ -111,7 +128,7 @@ export function PriceSyncPanel() {
       {preview && counts ? (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            {counts.new} new · {counts.changed} changed · {counts.unchanged} unchanged · {counts.not_found} not in catalog
+            {PRICE_SYNC_SOURCES.find((option) => option.value === preview.source)?.label ?? preview.source}: {counts.new} new · {counts.changed} changed · {counts.unchanged} unchanged · {counts.not_found} not in catalog
             {" "}({preview.catalog_models} catalog models, fetched {new Date(preview.fetched_at).toLocaleString()})
           </p>
           {applicable.length === 0 ? (
@@ -161,7 +178,7 @@ export function PriceSyncPanel() {
               <Button type="button" size="sm" disabled={selectedCount === 0 || applyMutation.isPending} onClick={() => void apply()}>
                 {applyMutation.isPending ? "Saving…" : `Apply ${selectedCount} selected`}
               </Button>
-              <span className="text-xs text-muted-foreground">Changed rows start unchecked so manual rates are kept unless you opt in.</span>
+              <span className="text-xs text-muted-foreground">Changed and flagged rows start unchecked so stored rates are kept unless you opt in.</span>
             </div>
           ) : null}
         </div>

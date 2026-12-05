@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,7 +29,9 @@ const (
 	modelsDevCatalogURL = "https://models.dev/api.json"
 	defaultFetchTimeout = 30 * time.Second
 	// maxCatalogBytes bounds a catalog download; both catalogs are a few MiB.
-	maxCatalogBytes = 64 << 20
+	maxCatalogBytes = 32 << 20
+	// catalogCacheTTL reuses a download across preview clicks and tabs.
+	catalogCacheTTL = 5 * time.Minute
 )
 
 var (
@@ -70,6 +73,10 @@ type ModelPrice struct {
 	CacheWrite1h *float64
 	Priority     TierPrices
 	Flex         TierPrices
+	// HasLongContextRates reports that the catalog also lists rates above a
+	// context threshold (for example above 272K tokens), which Cost Rates do
+	// not model: long-context requests are priced at these base rates.
+	HasLongContextRates bool
 }
 
 // Catalog is a parsed source.
@@ -92,15 +99,16 @@ func (c *Catalog) add(model string, price ModelPrice) {
 	}
 }
 
-// Lookup finds a model by exact id, then case-insensitively. It does not
-// strip suffixes or guess families: an unmatched model stays unmatched.
-func (c *Catalog) Lookup(model string) (ModelPrice, bool) {
+// Lookup finds a model by exact id, then case-insensitively (exact reports
+// which). It does not strip suffixes or guess families: an unmatched model
+// stays unmatched.
+func (c *Catalog) Lookup(model string) (price ModelPrice, found bool, exact bool) {
 	model = strings.TrimSpace(model)
 	if price, ok := c.byModel[model]; ok {
-		return price, true
+		return price, true, true
 	}
 	price, ok := c.byLower[strings.ToLower(model)]
-	return price, ok
+	return price, ok, false
 }
 
 // Len reports how many models the catalog holds.
@@ -108,11 +116,15 @@ func (c *Catalog) Len() int {
 	return len(c.byModel)
 }
 
-// Fetcher downloads catalogs over HTTPS.
+// Fetcher downloads catalogs over HTTPS and keeps each source for
+// catalogCacheTTL; concurrent requests for one source share a download.
 type Fetcher struct {
 	client *http.Client
 	urls   map[Source]string
 	now    func() time.Time
+
+	mu     sync.Mutex
+	cached map[Source]*Catalog
 }
 
 // NewFetcher returns a Fetcher for the public catalog URLs.
@@ -121,11 +133,27 @@ func NewFetcher() *Fetcher {
 		client: &http.Client{Timeout: defaultFetchTimeout},
 		urls:   map[Source]string{SourceLiteLLM: liteLLMCatalogURL, SourceModelsDev: modelsDevCatalogURL},
 		now:    time.Now,
+		cached: map[Source]*Catalog{},
 	}
 }
 
-// Fetch downloads and parses one source.
+// Fetch returns a cached catalog younger than catalogCacheTTL, or downloads
+// and parses the source.
 func (f *Fetcher) Fetch(ctx context.Context, source Source) (*Catalog, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if catalog, ok := f.cached[source]; ok && f.now().Sub(catalog.FetchedAt) < catalogCacheTTL {
+		return catalog, nil
+	}
+	catalog, err := f.download(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	f.cached[source] = catalog
+	return catalog, nil
+}
+
+func (f *Fetcher) download(ctx context.Context, source Source) (*Catalog, error) {
 	url, ok := f.urls[source]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownSource, source)
@@ -169,4 +197,11 @@ func roundRate(value float64) float64 {
 
 func validRate(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
+}
+
+// pricedEntry rejects entries whose prompt and completion rates are both
+// zero: catalogs use zeros as placeholders, and applying them would record
+// the model as free.
+func pricedEntry(prompt float64, completion float64) bool {
+	return prompt > 0 || completion > 0
 }
