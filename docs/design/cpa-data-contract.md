@@ -22,3 +22,17 @@ Prepare an explicit verified Accounting v2 image for the independently managed C
 SQLite opens/migrates before scheduled backup startup, so scheduled backups cannot supply a pre-migration copy. Transactional migration and its ledger establish forward application/idempotence, not old-binary rollback compatibility or restoration of omitted upstream facts.
 
 The existing `.github/workflows/release.yml` remains the sole production release owner. This implementation neither deploys nor mutates provider/production database state. Any actual deployment must verify exact artifact identity, terminal deployment result, health, and authenticated behavior separately.
+
+## Usage stream transport
+
+Usage records arrive primarily over `SUBSCRIBE usage` and are backfilled with `LPOP usage` from whatever CPA queued while no subscriber was attached; both paths share the inbox projection and identity rules. [ADR 0010](../adr/0010-subscribe-first-usage-ingest.md) owns the transport decision and the recommended CPA setting `observability.usage.redis-usage-queue-retention-seconds: 3600` (verified against CPA v8.1.15).
+
+## Credential error events
+
+CPA publishes one JSON event on the `errors` pub/sub channel for each failed upstream attempt (CPA v7.1.44+, verified against v8.1.15 `sdk/cliproxy/auth/error_events.go`). CPA Usage stores the latest event per `auth_index` as the nullable `usage_identities.credential_error` JSON snapshot and returns it as the additive `credential_error` field of usage identities:
+
+- Kept: event `timestamp` (as `occurred_at`), receive time, provider, model, HTTP status, `code`, `retryable`, bounded `auth_status.status`, `disabled`, `unavailable`, `next_retry_after`, and `quota` (`exceeded`, `reason`, `next_recover_at`, `backoff_level`) for the credential and for the failed model.
+- Dropped: `body`, `status_message` and `auth_id`. `code` and quota `reason` are kept only as machine tokens (letters, digits, `_ - . :`, at most 64 characters); free text is dropped because it can carry upstream response content.
+- An older event never replaces a newer one. Metadata sync never overwrites the snapshot, and events for an `auth_index` that metadata sync has not seen are skipped.
+- CPA publishes no success events, so recovery is only observed through metadata sync. Live Capacity treats the event as the current account state only while it is newer than the latest metadata snapshot (shown as a "Quota cooldown" notice when quota is exceeded); it always remains visible as "Latest CPA error event" in Account details. `next_recover_at` is CPA's earliest re-admission time, not a provider reset or recovery guarantee.
+- The channel has no queue: events published while CPA Usage is disconnected are not recovered.

@@ -205,6 +205,36 @@ export interface AuthRenewalObservation {
   refresh_error?: AuthRefreshErrorObservation | null
 }
 
+export interface CredentialQuotaState {
+  exceeded: boolean
+  reason?: string | null
+  next_recover_at?: string | null
+  backoff_level?: number | null
+}
+
+/** Latest CPA errors-channel event for a credential; upstream bodies and messages are never included. */
+export interface CredentialErrorObservation {
+  occurred_at: string
+  received_at: string
+  provider?: string | null
+  model?: string | null
+  status_code?: number | null
+  code?: string | null
+  retryable?: boolean | null
+  auth_status?: NonNullable<KeyIdentity["status"]> | null
+  disabled: boolean
+  unavailable: boolean
+  next_retry_after?: string | null
+  quota?: CredentialQuotaState | null
+  model_state?: {
+    name: string
+    status?: NonNullable<KeyIdentity["status"]> | null
+    unavailable: boolean
+    next_retry_after?: string | null
+    quota?: CredentialQuotaState | null
+  } | null
+}
+
 export interface KeyIdentity {
   id: number
   name: string
@@ -224,6 +254,7 @@ export interface KeyIdentity {
   auth_renewal?: AuthRenewalObservation | null
   passive_quota?: PassiveQuotaObservation | null
   passive_model_quotas?: PassiveModelQuotaObservation[] | null
+  credential_error?: CredentialErrorObservation | null
   plan_type?: string | null
   active_start?: string | null
   active_until?: string | null

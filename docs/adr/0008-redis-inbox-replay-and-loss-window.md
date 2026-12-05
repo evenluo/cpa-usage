@@ -1,5 +1,7 @@
 # Keep Redis inbox replay deterministic and the destructive-pop loss window explicit
 
+Ingest note: [ADR 0010](0010-subscribe-first-usage-ingest.md) makes `SUBSCRIBE usage` the primary ingest and keeps this ADR's `LPOP` drain as the backfill path. The replay-safe projection, persisted `PoppedAt` (the receive time for pushed records), and the loss-window statements below apply to both paths.
+
 Event identity note: [ADR 0009](0009-preserve-cpa-usage-attempts.md) supersedes this ADR's request-ID identity and canonical-event-key statements. This ADR remains authoritative for destructive-pop effects, persisted `PoppedAt`, and transport fallback.
 
 CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe projection of each returned message in SQLite before local decoding and event insertion. Because Redis removal and SQLite insertion cannot be one transaction, a message can be lost after `LPOP` starts but before its inbox row commits; inbox-write failures are returned and logged as observable loss, and the queue Adapter does not retry, requeue, or switch transports after the destructive command may have started.
@@ -19,6 +21,7 @@ CPA Usage consumes the CPA usage queue with `LPOP`, then persists a replay-safe 
 
 - Retrying a persisted row after event insertion or processed-mark failure is deterministic across clock changes.
 - Newly popped provider error bodies and response headers do not enter SQLite or its backups. Durable `UsageEvent` and API projections likewise contain only the selected evidence fields.
+- Pushed records share this loss window: a record delivered by `SUBSCRIBE` but not yet committed to SQLite (including one buffered in memory during a crash) is lost and logged the same way.
 - Operators receive an explicit failed pull and error log if SQLite cannot persist a popped batch, but must treat that batch as lost rather than recoverable.
 
 ## Compatibility

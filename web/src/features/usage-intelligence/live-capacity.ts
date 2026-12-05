@@ -1,4 +1,4 @@
-import type { AuthRenewalObservation, KeyIdentity, PassiveModelQuotaObservation, PassiveQuotaObservation, QuotaObservationsResponse, QuotaRow, QuotaWindow } from "@/types/api"
+import type { AuthRenewalObservation, CredentialErrorObservation, KeyIdentity, PassiveModelQuotaObservation, PassiveQuotaObservation, QuotaObservationsResponse, QuotaRow, QuotaWindow } from "@/types/api"
 import type { LiveCapacityTaskState } from "@/hooks/useQuota"
 
 export type LiveCapacityStatus = "observed" | "no_observation" | "refreshing" | "failed" | "unsupported"
@@ -45,6 +45,7 @@ export interface LiveCapacityRow {
   lastRefresh?: string | null
   nextRetryAfter?: string | null
   authRenewal?: AuthRenewalObservation | null
+  credentialError?: CredentialErrorObservation | null
   passiveQuota?: LiveCapacityPassiveObservation
   passiveModelQuotas: LiveCapacityPassiveModelObservation[]
   /** Subscription start, exposed only while still in the future. */
@@ -82,6 +83,21 @@ export function requiresAccountSignIn(observation: AuthRenewalObservation | null
   return observation?.requires_sign_in === true || observation?.renewal_state === "sign_in_required" || observation?.renewal_state === "expired_sign_in_required"
 }
 
+/**
+ * The CPA error event is the current account state only while no later
+ * metadata snapshot exists; it is kept as evidence either way.
+ */
+export function currentCredentialError(row: Pick<LiveCapacityRow, "credentialError" | "metadataObservedAt">): CredentialErrorObservation | null {
+  const event = row.credentialError
+  if (!event) return null
+  if (!row.metadataObservedAt) return event
+  return Date.parse(event.occurred_at) > Date.parse(row.metadataObservedAt) ? event : null
+}
+
+export function credentialErrorQuotaExceeded(event: CredentialErrorObservation): boolean {
+  return event.quota?.exceeded === true || event.model_state?.quota?.exceeded === true
+}
+
 export function accountNotices(row: LiveCapacityRow): LiveCapacityNotice[] {
   const notices: LiveCapacityNotice[] = []
   const signIn = requiresAccountSignIn(row.authRenewal)
@@ -93,6 +109,15 @@ export function accountNotices(row: LiveCapacityRow): LiveCapacityNotice[] {
     notices.push({ label: `CPA: ${row.accountState.label}`, tone: row.accountState.tone === "green" ? "muted" : row.accountState.tone })
   }
   if (retry && !signIn) notices.push({ label: "Renewal retry scheduled", tone: "amber", description: "Credential renewal retry scheduled." })
+  const credentialError = currentCredentialError(row)
+  if (credentialError && credentialErrorQuotaExceeded(credentialError)) {
+    const model = credentialError.quota?.exceeded ? null : credentialError.model_state?.name
+    notices.push({
+      label: model ? `Quota cooldown: ${model}` : "Quota cooldown",
+      tone: "amber",
+      description: "Reported by the latest CPA error event; recovery time is the earliest retry, not a guarantee.",
+    })
+  }
   return notices
 }
 
@@ -225,6 +250,7 @@ export function buildLiveCapacityRows(input: {
         lastRefresh: identity.last_refresh,
         nextRetryAfter: identity.next_retry_after,
         authRenewal: identity.auth_renewal,
+        credentialError: identity.credential_error ?? null,
         passiveQuota,
         passiveModelQuotas,
         // active_start only carries signal while still in the future (the

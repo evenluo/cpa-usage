@@ -95,6 +95,8 @@ type UsageIdentity struct {
 	AuthRenewal        *AuthRenewalObservation        `gorm:"serializer:json;type:text"`
 	PassiveQuota       *PassiveQuotaObservation       `gorm:"serializer:json;type:text"`
 	PassiveModelQuotas []PassiveModelQuotaObservation `gorm:"serializer:json;type:text"`
+	// CredentialError is the latest CPA errors-channel event; metadata sync never overwrites it.
+	CredentialError *CredentialErrorObservation `gorm:"serializer:json;type:text"`
 
 	TotalRequests   int64
 	SuccessCount    int64
