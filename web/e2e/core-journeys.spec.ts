@@ -51,6 +51,7 @@ function analyticsCoreFor(url: URL): Record<string, unknown> {
       cache_read_share: 0.4,
       cache_read_coverage: 100,
       cache_read_share_state: "available",
+      upstream_cost: { total_usd: 0.0123, attempts: 2 },
       accounting: {
         total_attempts: pointCount,
         valid_attempts: pointCount,
@@ -149,6 +150,7 @@ test("dashboard renders account capacity, diagnostics, and analysis layers", asy
     // 首次冷启动时 3 个视口 project 并行加载，KPI 渲染可能慢于默认 5s 超时。
     await expect(page.getByText(kpi, { exact: true }).first()).toBeVisible({ timeout: 10_000 })
   }
+  await expect(page.getByTestId("kpi-upstream-cost")).toHaveText("Upstream-reported $0.0123 · 2 attempts")
   await expect(page.getByText("Trends")).toBeVisible()
   await expect(page.getByText("Key Leaderboard")).toBeVisible()
   await expect(page.getByText("sk-live Agent")).toBeVisible()
