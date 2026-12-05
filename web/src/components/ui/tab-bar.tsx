@@ -8,7 +8,7 @@ export interface TabBarItem<T extends string> {
   icon?: LucideIcon
   /** Muted trailing text such as the tab's time scope. */
   hint?: ReactNode
-  /** Small trailing count of open to-dos in that tab; omit when there are none. */
+  /** Small trailing count that needs attention, e.g. missing cost rates; omit when zero. */
   badge?: ReactNode
 }
 

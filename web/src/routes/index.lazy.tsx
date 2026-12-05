@@ -21,11 +21,10 @@ export const Route = createLazyFileRoute("/")({
 })
 
 const TAB_ITEMS: TabBarItem<DashboardTab>[] = [
-  { value: "usage", label: "Usage", hint: "", icon: BarChart3 },
+  { value: "usage", label: "Usage", icon: BarChart3 },
   { value: "health", label: "Health", hint: "Last 24h", icon: Activity },
   { value: "capacity", label: "Capacity", hint: "Live", icon: Gauge },
 ]
-
 
 function DashboardPage() {
   const search = Route.useSearch()
