@@ -89,6 +89,7 @@ type OptionalProviders struct {
 	RollupBackfill RollupBackfillStatusProvider
 	Metrics        MetricsProvider
 	CPAInstance    *CPAInstanceProvider
+	PriceSync      service.PriceSyncProvider
 }
 
 type syncUserMessageError interface {
@@ -142,6 +143,7 @@ func NewRouter(
 	registerUsageIdentityRoutes(protected, optionalProviders.UsageIdentity, optionalProviders.KeyAlias, optionalProviders.AccountStatus)
 	registerModelSupportRoute(protected, optionalProviders.ModelSupport)
 	registerPricingRoutes(protected, pricingProvider)
+	registerPriceSyncRoutes(protected, optionalProviders.PriceSync)
 	registerQuotaRoutes(protected, optionalProviders.Quota)
 	registerCPAInstanceRoutes(protected, optionalProviders.CPAInstance)
 

@@ -35,6 +35,12 @@ A Cost Rate may carry optional priority and flex rates for prompt, completion, c
 
 Hourly rollups carry the normalized pricing tier as a key dimension, so raw Go, raw SQL, incremental rollups and rebuilt rollups price each tier identically. The migration that introduced the dimension defaults existing rollup rows to standard and schedules a rebuild only for hours holding priority or flex attempts.
 
+### Price catalog sync
+
+Reference Data can preview Cost Rates from two public catalogs: LiteLLM's `model_prices_and_context_window.json` (per-token rates, including `*_priority`, `*_flex`, `cache_creation_input_token_cost` and `cache_creation_input_token_cost_above_1hr`) and `https://models.dev/api.json` (per-1M standard, cache-read and cache-write rates; no tiers or 1h rate). `GET /api/v1/pricing/sync/preview?source=litellm|models.dev` is read-only. It covers the used models a Cost Rate can be saved for and matches catalog entries by exact model id, then case-insensitively (noted on the row); it never strips suffixes or guesses families. LiteLLM entries with a provider prefix (`azure/…`, `openrouter/…`) and entries whose prompt and completion rates are both zero (catalog placeholders) are ignored. Rows whose LiteLLM entry also lists long-context (`*_above_*_tokens`) rates carry a note, because Cost Rates price every request at the base rate. Downloads are cached for five minutes per source. models.dev prefers the model maker's own provider listing and otherwise uses a model only when exactly one provider lists it.
+
+Each preview row starts from the stored rates and replaces only rates the catalog states, so a manual rate the catalog omits is kept. A new Cost Rate whose catalog entry has no cache-read rate takes the prompt rate for cache reads and says so in the row notes. Statuses are `new`, `changed`, `unchanged` and `not_found`. The UI preselects only new rows without notes; changed rows and rows with notes start unchecked, so overwriting a stored rate is an explicit opt-in. A preview taken before the stored rates changed is discarded rather than applied, and switching the source clears it. Applying saves each checked row through `PUT /api/v1/pricing`, and nothing syncs automatically.
+
 ## Upstream observations
 
 CPA v8 adds optional facts that never gate admission. The decoder allowlists exactly these and stores each as nullable, so absence never reads as zero or as "same as requested":

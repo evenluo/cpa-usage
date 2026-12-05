@@ -27,6 +27,7 @@ Supporting backend packages keep focused ownership:
 - `internal/config`: environment loading and runtime configuration parsing.
 - `internal/entities`: GORM persistence models and their small derived display helpers (for example `UsageIdentity.DisplayName`).
 - `internal/logging`: process logging configuration.
+- `internal/pricecatalog`: download and normalization of public model price catalogs (LiteLLM, models.dev) for the read-only Cost Rate sync preview.
 - `internal/redact`: display-safe masking and stable redaction helpers.
 - `internal/updatecheck`: release update checks.
 - `internal/version`: build version metadata.

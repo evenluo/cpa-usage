@@ -669,6 +669,27 @@ export interface ServiceTierPrices {
   cache_write_price_per_1m: number | null
 }
 
+export type PriceSyncSource = "litellm" | "models.dev"
+export type PriceSyncStatus = "new" | "changed" | "unchanged" | "not_found"
+
+/** One model's catalog diff. Proposed keeps stored rates the catalog does not state. */
+export interface PriceSyncModel {
+  model: string
+  status: PriceSyncStatus
+  catalog_key: string
+  current: PricingEntry | null
+  proposed: PricingEntry | null
+  changed_fields: string[]
+  notes: string[]
+}
+
+export interface PriceSyncPreview {
+  source: PriceSyncSource
+  fetched_at: string
+  catalog_models: number
+  models: PriceSyncModel[]
+}
+
 export interface PricingPayload {
   pricing: PricingEntry[]
 }

@@ -10,6 +10,9 @@ const emptyTierDrafts = { priorityPrompt: "", priorityCompletion: "", priorityCa
 vi.mock("@tanstack/react-router", () => ({
   createLazyFileRoute: () => (config: unknown) => config,
 }))
+vi.mock("@/components/reference/price-sync-panel", () => ({
+  PriceSyncPanel: () => <div data-testid="price-sync-panel" />,
+}))
 vi.mock("@/features/reference-data/use-reference-data-workbench", () => ({
   useReferenceDataWorkbench: vi.fn(),
 }))
@@ -47,6 +50,7 @@ function workbenchResult(overrides: Partial<UseReferenceDataWorkbenchResult> = {
     getDraft: vi.fn(() => ({ prompt: "", completion: "", cache: "", cacheWrite: "", cacheWrite1h: "", ...emptyTierDrafts })),
     updateDraft: vi.fn(),
     saveRate: vi.fn(),
+    discardDrafts: vi.fn(),
     savingModel: null,
     ...overrides,
   }

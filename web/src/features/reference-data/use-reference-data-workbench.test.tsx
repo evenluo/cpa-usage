@@ -407,3 +407,17 @@ describe("useReferenceDataWorkbench", () => {
     expect(result.current.savingModel).toBeNull()
   })
 })
+
+describe("useReferenceDataWorkbench catalog sync drafts", () => {
+  it("discards drafts of synced models so rows show the stored rates", () => {
+    const { result } = renderHook(() => useReferenceDataWorkbench())
+    act(() => {
+      result.current.updateDraft("configured-model", "prompt", "9")
+    })
+    expect(result.current.getDraft("configured-model").prompt).toBe("9")
+    act(() => {
+      result.current.discardDrafts(["configured-model"])
+    })
+    expect(result.current.getDraft("configured-model").prompt).toBe("1")
+  })
+})
