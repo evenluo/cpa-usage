@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { installMockAPI, usageAttemptPerformance, type RecordedAPIRequest } from "./mock-api"
-import analytics from "../src/test/contracts/analytics_summary.json" with { type: "json" }
+import analytics from "../src/test/contracts/analytics_dashboard.json" with { type: "json" }
 
 for (const theme of ["light", "dark"]) {
   test(`${theme} performance provider defaults locally and never relabels stale results`, async ({ page }, testInfo) => {

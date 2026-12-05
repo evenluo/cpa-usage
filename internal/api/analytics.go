@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"cpa-usage/internal/repository/dto"
+
 	"github.com/gin-gonic/gin"
 )
 
 // AnalyticsProvider 是 Usage Intelligence 分析读模型的 HTTP 层入口 seam；
 // 实现由 repository 的 AnalyticsReader 提供，raw/rollup 选择对 HTTP 层不可见。
 type AnalyticsProvider interface {
-	GetAnalyticsSummary(context.Context, dto.AnalyticsFilter) (*dto.AnalyticsSummarySnapshot, error)
 	GetAnalyticsCore(context.Context, dto.AnalyticsFilter) (*dto.AnalyticsSummarySnapshot, error)
 	GetAnalyticsHeatmap(context.Context, dto.AnalyticsFilter) (dto.AnalyticsHeatmap, error)
 }
@@ -37,25 +37,6 @@ func registerAnalyticsRoutes(router gin.IRoutes, analyticsProvider AnalyticsProv
 			return
 		}
 		c.JSON(http.StatusOK, buildAnalyticsCoreResponse(filter, snapshot))
-	})
-
-	router.GET("/analytics/summary", func(c *gin.Context) {
-		filter, err := parseAnalyticsSummaryFilterQuery(c.Request, time.Now().UTC())
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		if analyticsProvider == nil {
-			c.JSON(http.StatusOK, buildAnalyticsSummaryResponse(filter, nil))
-			return
-		}
-
-		snapshot, err := analyticsProvider.GetAnalyticsSummary(c.Request.Context(), filter.repositoryFilter())
-		if err != nil {
-			writeInternalError(c, "get analytics summary failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, buildAnalyticsSummaryResponse(filter, snapshot))
 	})
 
 	router.GET("/analytics/heatmap", func(c *gin.Context) {

@@ -12,12 +12,9 @@ import (
 	"cpa-usage/internal/redact"
 	"cpa-usage/internal/repository"
 	"cpa-usage/internal/service"
+
 	"github.com/gin-gonic/gin"
 )
-
-type usageIdentitiesResponse struct {
-	Identities []usageIdentityResponse `json:"identities"`
-}
 
 type usageIdentitiesPageResponse struct {
 	Identities []usageIdentityResponse `json:"identities"`
@@ -245,48 +242,6 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider Usage
 			PageSize:   request.PageSize,
 			TotalPages: totalPages,
 		})
-	})
-
-	router.GET("/usage/identities", func(c *gin.Context) {
-		if usageIdentityProvider == nil {
-			c.JSON(http.StatusOK, usageIdentitiesResponse{Identities: []usageIdentityResponse{}})
-			return
-		}
-
-		items, err := usageIdentityProvider.ListActiveUsageIdentities(c.Request.Context())
-		if err != nil {
-			writeInternalError(c, "list active usage identities failed", err)
-			return
-		}
-
-		aliases, err := aliasesForUsageIdentities(c.Request.Context(), keyAliasProvider, items)
-		if err != nil {
-			writeInternalError(c, "list key aliases failed", err)
-			return
-		}
-
-		response := make([]usageIdentityResponse, 0, len(items))
-		for _, item := range items {
-			response = append(response, mapUsageIdentityResponse(item, aliases))
-		}
-		c.JSON(http.StatusOK, usageIdentitiesResponse{Identities: response})
-	})
-
-	router.GET("/usage/identities/:id/alias", func(c *gin.Context) {
-		if keyAliasProvider == nil {
-			c.JSON(http.StatusOK, usageIdentityAliasResponse{})
-			return
-		}
-		id, ok := parseUsageIdentityID(c)
-		if !ok {
-			return
-		}
-		alias, err := keyAliasProvider.GetUsageIdentityAlias(c.Request.Context(), id)
-		if err != nil {
-			writeKeyAliasError(c, "get key alias failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, usageIdentityAliasResponse{Alias: alias})
 	})
 
 	router.PUT("/usage/identities/:id/alias", func(c *gin.Context) {

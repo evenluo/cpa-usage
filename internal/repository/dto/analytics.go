@@ -180,14 +180,6 @@ type AnalyticsProviderOption struct {
 	CostStatus             string
 }
 
-type AnalyticsComparison struct {
-	HasPreviousPeriod     bool
-	TotalCostChangePct    *float64
-	TotalTokensChangePct  *float64
-	RequestCountChangePct *float64
-	SuccessRateChangePP   *float64
-}
-
 type AnalyticsHeatmapCell struct {
 	Hour                   int
 	InRange                bool
@@ -218,16 +210,13 @@ type AnalyticsHeatmap struct {
 }
 
 type AnalyticsSummarySnapshot struct {
-	Summary            AnalyticsSummary
-	Trend              []AnalyticsTrendPoint
-	KeyAliasBreakdown  []AnalyticsKeyAliasBreakdown
-	APIKeyBreakdown    []AnalyticsKeyAliasBreakdown
-	ModelBreakdown     []AnalyticsModelBreakdown
-	TimeBreakdown      []AnalyticsTrendPoint
-	Insights           []AnalyticsInsight
-	ProviderOptions    []AnalyticsProviderOption
-	PreviousRangeStart *time.Time
-	PreviousRangeEnd   *time.Time
-	Comparison         AnalyticsComparison
-	Heatmap            AnalyticsHeatmap
+	Summary           AnalyticsSummary
+	Trend             []AnalyticsTrendPoint
+	KeyAliasBreakdown []AnalyticsKeyAliasBreakdown
+	APIKeyBreakdown   []AnalyticsKeyAliasBreakdown
+	ModelBreakdown    []AnalyticsModelBreakdown
+	TimeBreakdown     []AnalyticsTrendPoint
+	Insights          []AnalyticsInsight
+	ProviderOptions   []AnalyticsProviderOption
+	Heatmap           AnalyticsHeatmap
 }

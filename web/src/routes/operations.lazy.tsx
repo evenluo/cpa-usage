@@ -7,10 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/providers/toast-provider"
 import { useAuth, useLogout } from "@/hooks/useAuth"
-import { useManualSync, useMetrics, useStatus } from "@/hooks/useStatus"
+import { useManualSync, useStatus } from "@/hooks/useStatus"
 import { ApiError } from "@/lib/api"
 import { formatDate } from "@/lib/format"
-import { deriveIngestionObservations } from "@/features/operations/ingestion-observations"
+import { deriveIngestionObservations, ingestionView, type IngestionView } from "@/features/operations/ingestion-observations"
 import {
   deriveCPAInstanceObservation,
   deriveInFlightObservation,
@@ -18,7 +18,7 @@ import {
   shortServerID,
 } from "@/features/operations/cpa-instance"
 import { useCPAInFlight, useCPAInstance, useConfirmCPAInstanceBinding } from "@/hooks/useCPAInstance"
-import type { CPAInFlightPayload, CPAInstancePayload, MetricsPayload, StatusPayload } from "@/types/api"
+import type { CPAInFlightPayload, CPAInstancePayload, StatusPayload } from "@/types/api"
 
 export const Route = createLazyFileRoute("/operations")({
   component: OperationsPage,
@@ -73,15 +73,8 @@ function runtimeDotClass(label: string): string {
   }
 }
 
-export function IngestionObservations({ metrics, isLoading, isError }: {
-  metrics?: MetricsPayload
-  isLoading: boolean
-  isError: boolean
-}) {
-  if (isLoading) {
-    return <Skeleton className="h-40 w-full" />
-  }
-  if (isError || !metrics) {
+export function IngestionObservations({ metrics }: { metrics?: IngestionView }) {
+  if (!metrics) {
     return (
       <div className="rounded-lg border border-border p-3">
         <p className="text-sm font-semibold">Ingestion metrics unavailable</p>
@@ -299,7 +292,6 @@ export function LiveConcurrency({ payload, isLoading, isError, isInstanceMismatc
 
 function OperationsPage() {
   const { data: status, isLoading } = useStatus()
-  const metrics = useMetrics()
   const { data: auth } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
@@ -380,11 +372,7 @@ function OperationsPage() {
 
                 <RollupCoverage status={status} />
 
-                <IngestionObservations
-                  metrics={metrics.data}
-                  isLoading={metrics.isLoading}
-                  isError={metrics.isError}
-                />
+                <IngestionObservations metrics={status?.ingestion ? ingestionView(status) : undefined} />
 
                 <Button
                   variant="outline"

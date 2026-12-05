@@ -17,10 +17,6 @@ func NewUsageReader(db *gorm.DB) UsageReader {
 	return UsageReader{db: db}
 }
 
-func (r UsageReader) GetUsageOverview(ctx context.Context, filter dto.UsageOverviewFilter) (*dto.UsageOverviewRecord, error) {
-	return BuildUsageOverviewWithFilter(ctx, r.db, filter)
-}
-
 func (r UsageReader) GetRequestHealth(ctx context.Context, filter dto.UsageOverviewFilter) (*dto.UsageOverviewHealthRecord, error) {
 	return BuildUsageRequestHealthWithFilter(ctx, r.db, filter)
 }
@@ -47,12 +43,4 @@ func (r UsageReader) GetUsageAttemptPerformance(ctx context.Context, filter dto.
 
 func (r UsageReader) ListUsagePerformanceProviders(ctx context.Context, filter dto.UsageTimeScope) (*dto.UsagePerformanceProviderOptionsRecord, error) {
 	return ListUsagePerformanceProvidersWithFilter(ctx, r.db, filter)
-}
-
-func (r UsageReader) ListUsageEventFilterOptions(ctx context.Context, filter dto.UsageTimeScope) (*dto.UsageEventFilterOptionsRecord, error) {
-	return ListUsageEventFilterOptionsWithFilter(ctx, r.db, filter)
-}
-
-func (r UsageReader) GetUsageAnalysis(ctx context.Context, filter dto.UsageTimeScope) ([]dto.UsageAnalysisAPIStatRecord, []dto.UsageAnalysisModelStatRecord, error) {
-	return ListUsageAnalysisWithFilter(ctx, r.db, filter)
 }

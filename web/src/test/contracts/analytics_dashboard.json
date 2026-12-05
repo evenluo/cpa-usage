@@ -56,9 +56,6 @@
       "attempts": 0
     }
   },
-  "comparison": {
-    "has_previous_period": false
-  },
   "heatmap": {
     "measure": "tokens",
     "max_tokens": 1600000,
@@ -172,25 +169,6 @@
       "cache_read_coverage": 100,
       "cache_read_share_state": "available",
       "canonical_valid_attempts": 3
-    }
-  ],
-  "time_breakdown": [
-    {
-      "label": "2026-05-11",
-      "bucket_start": "2026-05-11T00:00:00Z",
-      "bucket_end": "2026-05-12T00:00:00Z",
-      "total_cost": 1.95,
-      "total_tokens": 1600000,
-      "input_tokens": 1000000,
-      "output_tokens": 600000,
-      "reasoning_tokens": 100000,
-      "request_count": 1,
-      "success_count": 1,
-      "failure_count": 0,
-      "cost_available": true,
-      "cost_status": "available",
-      "cache_read_tokens": 100000,
-      "canonical_valid_attempts": 1
     }
   ],
   "insights": [

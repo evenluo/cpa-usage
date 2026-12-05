@@ -1,5 +1,7 @@
 # Expose a public runtime metrics endpoint
 
+> **Status: superseded (2026-12).** `GET /metrics` was removed. It had no external scraper, and its only consumer was the Operations page. The ingestion fields the page reads (subscription states, inbox backlog, processed counters and rate, `db_unavailable`) now live in the `ingestion` block of the protected `GET /api/v1/status` response; the processing rate is derived between adjacent `/status` reads. The database, runtime and HTTP request measurements were dropped. The text below is kept as history.
+
 CPA Usage exposes `GET /metrics` next to `/healthz` as an unauthenticated runtime snapshot endpoint. The endpoint returns aggregated numbers and status strings about queue consumption, rollup backfill, database backup, and process uptime, without request detail or identity information.
 
 ## Decision

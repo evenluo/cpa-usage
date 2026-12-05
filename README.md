@@ -9,7 +9,7 @@ Self-hosted usage intelligence dashboard for CPA usage data, with shared login f
 
 ![Usage Intelligence dashboard screenshot](docs/assets/github-homepage/usage-intelligence-dashboard.png)
 
-CPA Usage turns CPA usage data into a human-readable operating workspace without becoming a general CPA administration console. It keeps the stable CPA usage keeper backend foundation for queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, backup, update checks, and Docker-friendly deployment, then adds a React analytics frontend for people who need to read usage patterns quickly.
+CPA Usage turns CPA usage data into a human-readable operating workspace without becoming a general CPA administration console. It keeps the stable CPA usage keeper backend foundation for queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, and Docker-friendly deployment, then adds a React analytics frontend for people who need to read usage patterns quickly.
 
 The application owns one bounded shutdown path for HTTP and background work. Usage ingest subscribes to CPA's `usage` channel and drains the CPA queue as backfill; set CPA's `redis-usage-queue-retention-seconds` to 3600 so records CPA queues while CPA Usage is down survive a restart; records in flight at the moment of a disconnect can still be lost ([ADR 0010](docs/adr/0010-subscribe-first-usage-ingest.md)). Delivered records still have an explicit delivery-to-SQLite loss window; it does not guess at recovery after an ambiguous pop. See the [project contract](docs/project/contract.md) and [Redis inbox ADR](docs/adr/0008-redis-inbox-replay-and-loss-window.md) for the current operational boundaries.
 
@@ -23,7 +23,7 @@ The application owns one bounded shutdown path for HTTP and background work. Usa
 - **Usage Intelligence**: selected-window KPIs, hourly or daily trends, provider filters, key leaderboards, model distribution, deterministic insights, activity heatmap, request health, recent request evidence, and restricted Live Capacity with retained quota observations and explicit manual refresh.
 - **Reference Data**: human-readable Key Aliases and Cost Rates that make raw CPA usage data understandable without writing alias data back to CPA.
 - **Operations Console**: lightweight sync, runtime, shared-login access, and logout state for the usage dashboard.
-- **Self-hosted persistence**: local SQLite data, migrations, backups, and logs under the configured work directory.
+- **Self-hosted persistence**: local SQLite data, migrations, and logs under the configured work directory.
 - **Docker-friendly release path**: immutable GHCR version tags and deployment docs for Dokploy or other self-hosted environments.
 
 ## Quickstart
@@ -71,7 +71,7 @@ flowchart LR
 
 Repository boundaries are intentionally small:
 
-- `cmd/server` and `internal/*` own the Go server, CPA clients, SQLite persistence, queue consumption, auth/session, backup, and API contracts.
+- `cmd/server` and `internal/*` own the Go server, CPA clients, SQLite persistence, queue consumption, auth/session, and API contracts.
 - `web/` owns the React, TypeScript, Vite, Tailwind, and shadcn-style analytics workspace.
 - `docs/project/contract.md` and `docs/project/layout.md` are the current project-level source of truth for contribution rules and ownership boundaries.
 

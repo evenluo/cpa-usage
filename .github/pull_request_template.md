@@ -21,7 +21,7 @@ Docs/template/config-only PRs should still include verification evidence such as
 
 ## Compatibility impact
 
-Note any impact on Usage Intelligence, Reference Data, Operations Console, API contracts, SQLite persistence, CPA queue behavior, pricing semantics, auth/session, backup, update checks, Docker deployment, or frontend navigation.
+Note any impact on Usage Intelligence, Reference Data, Operations Console, API contracts, SQLite persistence, CPA queue behavior, pricing semantics, auth/session, Docker deployment, or frontend navigation.
 
 If there is no externally observable behavior change, say that explicitly.
 

@@ -42,18 +42,17 @@ type Options struct {
 }
 
 type App struct {
-	Config            *config.Config
-	DB                *gorm.DB
-	Router            *gin.Engine
-	Server            *http.Server
-	Poller            Runner
-	Subscriptions     *poller.RedisSubscriptions
-	Maintenance       *StorageCleanupRunner
-	MetadataSync      *MetadataSyncRunner
-	BackupMaintenance *DatabaseBackupRunner
-	RollupBackfill    *service.UsageRollupBackfillRunner
-	Quota             *quota.Service
-	LogCloser         io.Closer
+	Config         *config.Config
+	DB             *gorm.DB
+	Router         *gin.Engine
+	Server         *http.Server
+	Poller         Runner
+	Subscriptions  *poller.RedisSubscriptions
+	Maintenance    *StorageCleanupRunner
+	MetadataSync   *MetadataSyncRunner
+	RollupBackfill *service.UsageRollupBackfillRunner
+	Quota          *quota.Service
+	LogCloser      io.Closer
 
 	rollupBackfillReader repository.RollupBackfillReader
 	startedAt            time.Time
@@ -72,10 +71,9 @@ type App struct {
 	httpCancel     context.CancelFunc
 	httpWG         sync.WaitGroup
 
-	metricsMu              sync.Mutex
-	lastMetricsSampleAt    time.Time
-	lastMetricsEventsTotal int64
-	httpMetrics            httpRequestMetrics
+	ingestionMu              sync.Mutex
+	lastIngestionSampleAt    time.Time
+	lastIngestionEventsTotal int64
 }
 
 type appCloseAttempt struct {
@@ -127,17 +125,6 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 			MaxBackoff:   cfg.RedisQueueErrorBackoff * 6,
 		},
 	)
-	var backupMaintenance *DatabaseBackupRunner
-	if cfg.BackupEnabled {
-		sqlDB, err := db.DB()
-		if err != nil {
-			_ = closeGormDB(db)
-			_ = logCloser.Close()
-			return nil, err
-		}
-		backupStore := newDatabaseBackupStore(sqlDB, cfg.BackupDir)
-		backupMaintenance = NewDatabaseBackupRunner(backupStore, backupStore, cfg.BackupInterval, cfg.BackupRetentionDays)
-	}
 
 	usageReader := repository.NewUsageReader(db)
 	usageIdentityReader := repository.NewUsageIdentityReader(db)
@@ -180,7 +167,6 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		Subscriptions:        redisSubscriptions,
 		Maintenance:          NewStorageCleanupRunner(syncService),
 		MetadataSync:         NewMetadataSyncRunner(syncService, cfg.MetadataSyncInterval),
-		BackupMaintenance:    backupMaintenance,
 		RollupBackfill:       rollupBackfillRunner,
 		Quota:                quotaService,
 		LogCloser:            logCloser,
@@ -198,7 +184,7 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		authConfig,
 		authHandler,
 		cfg.AppBasePath,
-		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Metrics: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient), PriceSync: service.NewPriceSyncService(pricingService, pricecatalog.NewFetcher())},
+		api.OptionalProviders{Analytics: analyticsReader, UsageIdentity: usageIdentityReader, KeyAlias: keyAliasService, Quota: quotaService, AccountStatus: accountStatusService, ModelSupport: modelSupportService, RollupBackfill: rollupBackfillReader, Ingestion: appInstance, CPAInstance: api.NewCPAInstanceProvider(instanceGuard, cpaClient), PriceSync: service.NewPriceSyncService(pricingService, pricecatalog.NewFetcher())},
 	)
 	appInstance.Server = &http.Server{
 		Addr:    ":" + cfg.AppPort,
@@ -333,13 +319,6 @@ func (a *App) backgroundTasks(ctx context.Context) []func() {
 		tasks = append(tasks, func() {
 			if err := a.MetadataSync.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("metadata sync stopped", "error", err)
-			}
-		})
-	}
-	if a.BackupMaintenance != nil {
-		tasks = append(tasks, func() {
-			if err := a.BackupMaintenance.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error("database backup stopped", "error", err)
 			}
 		})
 	}

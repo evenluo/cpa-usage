@@ -50,16 +50,14 @@ type SyncRunner interface {
 }
 
 type QuotaProvider interface {
-	Check(context.Context, quota.CheckRequest) (quota.CheckResponse, error)
 	GetQuotaObservations(context.Context, quota.ObservationsRequest) (quota.ObservationsResponse, error)
 	Refresh(context.Context, quota.RefreshRequest) (quota.RefreshResponse, error)
 	GetRefreshTask(context.Context, string) (quota.RefreshTaskResponse, error)
 }
 
-// UsageProvider 是 Usage Overview、Request Evidence 与 Analysis 读模型的 HTTP 层入口 seam；
+// UsageProvider 是 Request Health、Request Evidence 与诊断读模型的 HTTP 层入口 seam；
 // 实现由 repository 的 UsageReader 提供，衍生指标（如 Output TPS）在读模型内计算。
 type UsageProvider interface {
-	GetUsageOverview(context.Context, repodto.UsageOverviewFilter) (*repodto.UsageOverviewRecord, error)
 	GetRequestHealth(context.Context, repodto.UsageOverviewFilter) (*repodto.UsageOverviewHealthRecord, error)
 	ListUsageEvents(context.Context, repodto.UsageEventListFilter) (*repodto.UsageEventsPageRecord, error)
 	GetUsageFailureDistribution(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageFailureDistributionRecord, error)
@@ -67,8 +65,6 @@ type UsageProvider interface {
 	GetUsageModelMappingsSummary(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageModelMappingSummaryRecord, error)
 	GetUsageAttemptPerformance(context.Context, repodto.UsageDiagnosticFilter) (*repodto.UsageAttemptPerformanceRecord, error)
 	ListUsagePerformanceProviders(context.Context, repodto.UsageTimeScope) (*repodto.UsagePerformanceProviderOptionsRecord, error)
-	ListUsageEventFilterOptions(context.Context, repodto.UsageTimeScope) (*repodto.UsageEventFilterOptionsRecord, error)
-	GetUsageAnalysis(context.Context, repodto.UsageTimeScope) ([]repodto.UsageAnalysisAPIStatRecord, []repodto.UsageAnalysisModelStatRecord, error)
 }
 
 // RollupBackfillStatusProvider 是 status 读模型的 HTTP 层入口 seam；
@@ -87,7 +83,7 @@ type OptionalProviders struct {
 	AccountStatus  AccountStatusProvider
 	ModelSupport   ModelSupportProvider
 	RollupBackfill RollupBackfillStatusProvider
-	Metrics        MetricsProvider
+	Ingestion      IngestionStatusProvider
 	CPAInstance    *CPAInstanceProvider
 	PriceSync      service.PriceSyncProvider
 }
@@ -113,7 +109,6 @@ func NewRouter(
 	router.Use(gin.Recovery())
 
 	appGroup := router.Group(basePath)
-	registerMetricsRoute(appGroup, optionalProviders.Metrics)
 	registerHealthRoutes(appGroup)
 
 	apiV1 := appGroup.Group("/api/v1")
@@ -129,11 +124,9 @@ func NewRouter(
 
 	protected := apiV1.Group("")
 	protected.Use(authHandler.middleware())
-	registerStatusRoutes(protected, statusProvider, optionalProviders.RollupBackfill)
-	registerUpdateRoutes(protected, nil)
+	registerStatusRoutes(protected, statusProvider, optionalProviders.RollupBackfill, optionalProviders.Ingestion)
 	registerSyncRoutes(protected, statusProvider, &syncLimiter{window: manualSyncRateLimitWindow})
-	registerUsageOverviewRoute(protected, usageProvider)
-	registerUsageAnalysisRoute(protected, usageProvider)
+	registerRequestHealthRoute(protected, usageProvider)
 	registerAnalyticsRoutes(protected, optionalProviders.Analytics)
 	registerUsageEventsRoute(protected, usageProvider, optionalProviders.UsageIdentity, optionalProviders.KeyAlias)
 	registerUsageFailuresRoute(protected, usageProvider, optionalProviders.UsageIdentity)
@@ -294,6 +287,24 @@ type statusResponse struct {
 	LastError      string                       `json:"last_error,omitempty"`
 	LastWarning    string                       `json:"last_warning,omitempty"`
 	LastStatus     string                       `json:"last_status,omitempty"`
+	Ingestion      *IngestionStatus             `json:"ingestion,omitempty"`
+}
+
+// IngestionStatusProvider reports usage ingestion health for /status.
+type IngestionStatusProvider interface {
+	IngestionStatus(context.Context) IngestionStatus
+}
+
+// IngestionStatus holds only aggregate counters and state strings.
+type IngestionStatus struct {
+	UsageSubscriptionState        string     `json:"usage_subscription_state,omitempty"`
+	ErrorsSubscriptionState       string     `json:"errors_subscription_state,omitempty"`
+	InboxPending                  *int64     `json:"redis_inbox_pending,omitempty"`
+	EventsProcessedTotal          *int64     `json:"redis_events_processed_total,omitempty"`
+	EventsProcessedBatchesTotal   *int64     `json:"redis_events_processed_batches_total,omitempty"`
+	EventsLastProcessedAt         *time.Time `json:"redis_events_last_processed_at,omitempty"`
+	EventsProcessingRatePerMinute *float64   `json:"redis_events_processing_rate_per_minute,omitempty"`
+	DBUnavailable                 bool       `json:"db_unavailable,omitempty"`
 }
 
 type syncStatusResponse struct {
@@ -317,19 +328,23 @@ type rollupBackfillStatusResponse struct {
 	LastError          string     `json:"last_error,omitempty"`
 }
 
-func registerStatusRoutes(router gin.IRoutes, statusProvider StatusProvider, rollupBackfillProvider RollupBackfillStatusProvider) {
+func registerStatusRoutes(router gin.IRoutes, statusProvider StatusProvider, rollupBackfillProvider RollupBackfillStatusProvider, ingestionProvider IngestionStatusProvider) {
 	router.GET("/status", func(c *gin.Context) {
 		rollupBackfillStatus, err := loadRollupBackfillStatus(c.Request.Context(), rollupBackfillProvider)
 		if err != nil {
 			writeInternalError(c, "rollup backfill status is unavailable", err)
 			return
 		}
-		if statusProvider == nil {
-			c.JSON(http.StatusOK, buildStatusResponse(poller.Status{}, rollupBackfillStatus))
-			return
+		pollerStatus := poller.Status{}
+		if statusProvider != nil {
+			pollerStatus = statusProvider.Status()
 		}
-
-		c.JSON(http.StatusOK, buildStatusResponse(statusProvider.Status(), rollupBackfillStatus))
+		response := buildStatusResponse(pollerStatus, rollupBackfillStatus)
+		if ingestionProvider != nil {
+			ingestion := ingestionProvider.IngestionStatus(c.Request.Context())
+			response.Ingestion = &ingestion
+		}
+		c.JSON(http.StatusOK, response)
 	})
 }
 

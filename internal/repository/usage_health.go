@@ -7,6 +7,7 @@ import (
 
 	"cpa-usage/internal/entities"
 	"cpa-usage/internal/repository/dto"
+
 	"gorm.io/gorm"
 )
 
@@ -133,24 +134,4 @@ func usageOverviewHealthWindow(filter dto.UsageOverviewFilter, totalBlocks int, 
 	currentBucketStart := end.Truncate(span)
 	windowEnd := currentBucketStart.Add(span)
 	return windowEnd.Add(-time.Duration(totalBlocks) * span), windowEnd
-}
-
-func updateUsageOverviewHealthBlock(blocks []dto.UsageOverviewHealthBlockRecord, event entities.UsageEvent) {
-	timestamp := event.Timestamp.UTC()
-	for index := range blocks {
-		block := &blocks[index]
-		if timestamp.Before(block.StartTime) || !timestamp.Before(block.EndTime) {
-			continue
-		}
-		if event.Failed {
-			block.Failure++
-		} else {
-			block.Success++
-		}
-		total := block.Success + block.Failure
-		if total > 0 {
-			block.Rate = float64(block.Success) / float64(total)
-		}
-		return
-	}
 }
