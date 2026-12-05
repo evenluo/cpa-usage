@@ -25,7 +25,7 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 		case "/v8/management/credentials":
 			v8Read = true
 			_, _ = w.Write([]byte(`{"files":[{"auth_index":"codex-auth","name":"codex.json","type":"codex","provider":"codex","status":"error","requires_sign_in":true,"renewal_state":"expired_sign_in_required","recovery_stage":"sign_in_required","access_token_expires_at":"2026-10-29T10:00:00Z","next_action":"sign_in","recovery_hint":"Re-authenticate on this CPA instance.","refresh_error":{"code":"invalid_grant","message":"do not retain","http_status":400}}]}`))
-		case "/v0/management/gemini-api-key", "/v0/management/claude-api-key", "/v0/management/codex-api-key", "/v0/management/vertex-api-key", "/v0/management/openai-compatibility":
+		case "/v8/management/config/api-keys/gemini", "/v8/management/config/api-keys/claude", "/v8/management/config/api-keys/codex", "/v8/management/config/api-keys/vertex", "/v8/management/config/api-keys/openai-compatibility":
 			_, _ = w.Write([]byte(`[]`))
 		default:
 			http.NotFound(w, r)

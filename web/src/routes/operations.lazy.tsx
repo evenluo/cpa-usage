@@ -1,5 +1,6 @@
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router"
-import { Activity, AlertCircle, CheckCircle2, Clock, Gauge, Inbox, KeyRound, RefreshCw, Server } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Activity, AlertCircle, AlertTriangle, CheckCircle2, Clock, Fingerprint, Gauge, Inbox, KeyRound, RefreshCw, Server, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,7 +10,14 @@ import { useAuth, useLogout } from "@/hooks/useAuth"
 import { useManualSync, useMetrics, useStatus } from "@/hooks/useStatus"
 import { formatDate } from "@/lib/format"
 import { deriveIngestionObservations } from "@/features/operations/ingestion-observations"
-import type { MetricsPayload, StatusPayload } from "@/types/api"
+import {
+  deriveCPAInstanceObservation,
+  deriveInFlightObservation,
+  formatInFlightAge,
+  shortServerID,
+} from "@/features/operations/cpa-instance"
+import { useCPAInFlight, useCPAInstance, useConfirmCPAInstanceBinding } from "@/hooks/useCPAInstance"
+import type { CPAInFlightPayload, CPAInstancePayload, MetricsPayload, StatusPayload } from "@/types/api"
 
 export const Route = createLazyFileRoute("/operations")({
   component: OperationsPage,
@@ -122,6 +130,151 @@ export function IngestionObservations({ metrics, isLoading, isError }: {
   )
 }
 
+function ServerIDText({ serverID }: { serverID?: string }) {
+  return (
+    <span className="font-mono" title={serverID}>
+      {shortServerID(serverID)}
+    </span>
+  )
+}
+
+/**
+ * Shown only on a positive server-ID mismatch. Switching rebinds this database to
+ * the instance now answering; keeping waits for the bound instance to return.
+ */
+export function CPAInstanceMismatchBanner({ instance, isPending, onConfirm }: {
+  instance?: CPAInstancePayload
+  isPending: boolean
+  onConfirm: (serverID: string) => void
+}) {
+  const [confirmingSwitch, setConfirmingSwitch] = useState(false)
+  if (instance?.state !== "mismatch" || !instance.bound_server_id || !instance.observed_server_id) {
+    return null
+  }
+  const observed = instance.observed_server_id
+  const bound = instance.bound_server_id
+
+  return (
+    <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 p-4">
+      <p className="flex items-center gap-2 text-sm font-semibold text-red-700">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        A different CPA instance is answering
+      </p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        This database belongs to CPA <ServerIDText serverID={bound} />, but CPA <ServerIDText serverID={observed} /> responded
+        {instance.mismatch_at ? ` at ${formatDate(instance.mismatch_at)}` : ""}. Usage ingestion and CPA reads are paused so
+        the two instances' data is not mixed.
+      </p>
+      {confirmingSwitch ? (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs text-red-700">
+            Switching keeps existing history and records new usage from <ServerIDText serverID={observed} /> into the same
+            database. Use this only when it is the same deployment with a new identity, such as a CPA whose config is read-only.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={isPending} onClick={() => onConfirm(observed)}>
+              {isPending ? "Switching..." : "Confirm switch"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={isPending} onClick={() => setConfirmingSwitch(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={isPending} onClick={() => onConfirm(bound)}>
+            Keep {shortServerID(bound)} and retry
+          </Button>
+          <Button size="sm" variant="outline" disabled={isPending} onClick={() => setConfirmingSwitch(true)}>
+            Switch to {shortServerID(observed)}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function CPAInstanceIdentity({ instance, isLoading, isError }: {
+  instance?: CPAInstancePayload
+  isLoading: boolean
+  isError: boolean
+}) {
+  if (isLoading) {
+    return <Skeleton className="h-20 w-full" />
+  }
+  const observation = deriveCPAInstanceObservation(isError ? undefined : instance)
+  return (
+    <div className="space-y-2">
+      <Badge variant={observation.tone}>{observation.label}</Badge>
+      <p className="text-xs text-muted-foreground">{observation.detail}</p>
+      {instance?.bound_server_id ? (
+        <p className="text-xs text-muted-foreground">
+          Bound to <ServerIDText serverID={instance.bound_server_id} />
+          {instance.bound_at ? ` since ${formatDate(instance.bound_at)}` : ""}
+        </p>
+      ) : null}
+      {instance?.last_verified_at ? (
+        <p className="text-xs text-muted-foreground">Last verified {formatDate(instance.last_verified_at)}</p>
+      ) : null}
+    </div>
+  )
+}
+
+function useNow(intervalMs: number): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), intervalMs)
+    return () => window.clearInterval(timer)
+  }, [intervalMs])
+  return now
+}
+
+export function LiveConcurrency({ payload, isLoading, isError, now }: {
+  payload?: CPAInFlightPayload
+  isLoading: boolean
+  isError: boolean
+  now: Date
+}) {
+  if (isLoading) {
+    return <Skeleton className="h-24 w-full" />
+  }
+  if (isError || !payload) {
+    return <p className="text-xs text-muted-foreground">Couldn't read in-flight requests from CPA.</p>
+  }
+  const observation = deriveInFlightObservation(payload)
+  if (!observation.supported) {
+    return <p className="text-xs text-muted-foreground">Requires CPA v8.0.70 or later.</p>
+  }
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="text-2xl font-semibold tabular-nums">{observation.total}</p>
+        <p className="text-xs text-muted-foreground">
+          {observation.oldestStartedAt
+            ? `Oldest running ${formatInFlightAge(observation.oldestStartedAt, now)}`
+            : "No requests in flight"}
+        </p>
+      </div>
+      {observation.providers.length > 0 ? (
+        <ul className="space-y-1.5" aria-label="In-flight requests by provider">
+          {observation.providers.map((entry) => (
+            <li key={entry.provider} className="text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate">{entry.provider}</span>
+                <span className="tabular-nums font-medium">{entry.count}</span>
+              </div>
+              <div className="mt-1 h-1 rounded-full bg-muted">
+                <div className="h-1 rounded-full bg-terracotta-500" style={{ width: `${Math.round(entry.share * 100)}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-[11px] text-muted-foreground">Observed {formatDate(payload.observed_at)} · refreshes every 5s</p>
+    </div>
+  )
+}
+
 function OperationsPage() {
   const { data: status, isLoading } = useStatus()
   const metrics = useMetrics()
@@ -130,6 +283,10 @@ function OperationsPage() {
   const navigate = useNavigate()
   const syncMutation = useManualSync()
   const logoutMutation = useLogout()
+  const cpaInstance = useCPAInstance()
+  const cpaInFlight = useCPAInFlight()
+  const confirmBinding = useConfirmCPAInstanceBinding()
+  const now = useNow(1_000)
 
   return (
     <div className="animate-slide-up mx-auto max-w-7xl space-y-6">
@@ -138,6 +295,17 @@ function OperationsPage() {
           Operations
         </h1>
       </header>
+
+      <CPAInstanceMismatchBanner
+        instance={cpaInstance.data}
+        isPending={confirmBinding.isPending}
+        onConfirm={(serverID) =>
+          confirmBinding.mutate(serverID, {
+            onSuccess: () => toast.success("CPA instance binding updated"),
+            onError: (err: Error) => toast.error(err.message || "Couldn't update CPA instance binding"),
+          })
+        }
+      />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <Card>
@@ -210,6 +378,41 @@ function OperationsPage() {
         </Card>
 
         <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-muted-foreground" />
+                Live concurrency
+              </CardTitle>
+              <CardDescription>Requests CPA is serving now</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LiveConcurrency
+                payload={cpaInFlight.data}
+                isLoading={cpaInFlight.isLoading}
+                isError={cpaInFlight.isError}
+                now={now}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Fingerprint className="h-4 w-4 text-muted-foreground" />
+                CPA instance
+              </CardTitle>
+              <CardDescription>Server identity guard</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <CPAInstanceIdentity
+                instance={cpaInstance.data}
+                isLoading={cpaInstance.isLoading}
+                isError={cpaInstance.isError}
+              />
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

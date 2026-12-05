@@ -2,6 +2,7 @@ package response
 
 import (
 	"encoding/json"
+	"time"
 
 	"cpa-usage/internal/cpa/dto/authfiles"
 	"cpa-usage/internal/cpa/dto/externalkeys"
@@ -57,4 +58,19 @@ type OpenAICompatibilityResult struct {
 	StatusCode int
 	Body       []byte
 	Payload    []providerconfig.OpenAICompatibilityConfig
+}
+
+// InFlightRequestsResult 是 CPA /v8/management/observability/requests/in-flight 的包装；
+// Supported=false 表示该 CPA 版本没有此路由，Payload 不代表零并发。
+type InFlightRequestsResult struct {
+	StatusCode int
+	Supported  bool
+	Payload    InFlightRequestsPayload
+}
+
+// InFlightRequestsPayload 只包含计数：CPA 不返回请求体、客户端地址或凭据标识。
+type InFlightRequestsPayload struct {
+	InFlight        int64            `json:"in_flight"`
+	OldestStartedAt *time.Time       `json:"oldest_started_at,omitempty"`
+	ByProvider      map[string]int64 `json:"by_provider"`
 }

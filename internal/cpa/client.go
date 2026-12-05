@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,51 @@ type Client struct {
 	baseURL       string
 	managementKey string
 	httpClient    *http.Client
+	// instanceGuard admits every successful response against the bound CPA
+	// server identity; nil disables the check (tests and one-off clients).
+	instanceGuard *InstanceGuard
+}
+
+// WithInstanceGuard makes every successful CPA response pass the shared
+// instance guard before its body is used. It returns the same client.
+func (c *Client) WithInstanceGuard(guard *InstanceGuard) *Client {
+	if c != nil {
+		c.instanceGuard = guard
+	}
+	return c
+}
+
+// managementStatusError keeps the CPA status and body of a non-2xx response so
+// callers can tell a missing v8 config node or route from other failures.
+type managementStatusError struct {
+	kind       string
+	statusCode int
+	body       []byte
+}
+
+func (e *managementStatusError) Error() string {
+	return fmt.Sprintf("%s request returned status %d", e.kind, e.statusCode)
+}
+
+// isV8ConfigNodeMissing reports CPA v8's answer for an unset config node:
+// 404 with {"error":"not_found"}. An unregistered route also answers 404 but
+// with gin's plain-text body, so a pre-v8 CPA is not mistaken for empty config.
+func isV8ConfigNodeMissing(err error) bool {
+	var statusErr *managementStatusError
+	if !errors.As(err, &statusErr) || statusErr.statusCode != http.StatusNotFound {
+		return false
+	}
+	var payload struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(statusErr.body, &payload) == nil && payload.Error == "not_found"
+}
+
+// isManagementRouteMissing reports a 404 for a management route, used for
+// endpoints newer than the minimum supported CPA version.
+func isManagementRouteMissing(err error) bool {
+	var statusErr *managementStatusError
+	return errors.As(err, &statusErr) && statusErr.statusCode == http.StatusNotFound
 }
 
 func (c *Client) doJSONRequest(ctx context.Context, path string, target any, kind string, configure func(*http.Request)) (int, []byte, error) {
@@ -57,7 +103,12 @@ func (c *Client) doJSONRequestWithBody(ctx context.Context, method string, path 
 	}
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return resp.StatusCode, responseBody, fmt.Errorf("%s request returned status %d", kind, resp.StatusCode)
+		return resp.StatusCode, responseBody, &managementStatusError{kind: kind, statusCode: resp.StatusCode, body: responseBody}
+	}
+	if c.instanceGuard != nil {
+		if err := c.instanceGuard.AdmitResponse(ctx, resp.Header.Get(ServerIDHeader)); err != nil {
+			return resp.StatusCode, nil, fmt.Errorf("%s: %w", kind, err)
+		}
 	}
 	if err := json.Unmarshal(responseBody, target); err != nil {
 		return resp.StatusCode, responseBody, fmt.Errorf("decode %s json: %w", kind, err)
@@ -114,12 +165,18 @@ func NewClient(baseURL, managementKey string, timeout time.Duration, tlsSkipVeri
 	}
 }
 
+// FetchExternalAPIKeys reads the client API keys CPA accepts on /v1/* from the
+// v8 config node access.api-keys. An unset node is an empty, successful list.
 func (c *Client) FetchExternalAPIKeys(ctx context.Context) (*response.ExternalAPIKeysResult, error) {
 	result := &response.ExternalAPIKeysResult{}
-	statusCode, body, err := c.doManagementJSONRequest(ctx, cpaManagementExternalAPIKeysEndpoint, &result.Payload, "external api keys")
+	statusCode, body, err := c.doManagementJSONRequest(ctx, cpaManagementClientAPIKeysEndpoint, &result.Payload.ExternalAPIKeys, "client api keys")
 	result.StatusCode = statusCode
 	result.Body = body
 	if err != nil {
+		if isV8ConfigNodeMissing(err) {
+			result.Payload.ExternalAPIKeys = nil
+			return result, nil
+		}
 		return result, err
 	}
 	return result, nil
@@ -235,33 +292,32 @@ func (c *Client) CallManagementAPI(ctx context.Context, request apicall.Request)
 }
 
 func (c *Client) FetchGeminiAPIKeys(ctx context.Context) (*response.ProviderKeyConfigResult, error) {
-	return c.fetchProviderKeyConfig(ctx, cpaManagementGeminiAPIKeyEndpoint, "gemini-api-key", "gemini api keys")
+	return c.fetchProviderKeyConfig(ctx, cpaProviderFamilyGemini)
 }
 
 func (c *Client) FetchClaudeAPIKeys(ctx context.Context) (*response.ProviderKeyConfigResult, error) {
-	return c.fetchProviderKeyConfig(ctx, cpaManagementClaudeAPIKeyEndpoint, "claude-api-key", "claude api keys")
+	return c.fetchProviderKeyConfig(ctx, cpaProviderFamilyClaude)
 }
 
 func (c *Client) FetchCodexAPIKeys(ctx context.Context) (*response.ProviderKeyConfigResult, error) {
-	return c.fetchProviderKeyConfig(ctx, cpaManagementCodexAPIKeyEndpoint, "codex-api-key", "codex api keys")
+	return c.fetchProviderKeyConfig(ctx, cpaProviderFamilyCodex)
 }
 
 func (c *Client) FetchVertexAPIKeys(ctx context.Context) (*response.ProviderKeyConfigResult, error) {
-	return c.fetchProviderKeyConfig(ctx, cpaManagementVertexAPIKeyEndpoint, "vertex-api-key", "vertex api keys")
+	return c.fetchProviderKeyConfig(ctx, cpaProviderFamilyVertex)
 }
 
-func (c *Client) fetchProviderKeyConfig(ctx context.Context, path string, payloadKey string, kind string) (*response.ProviderKeyConfigResult, error) {
+func (c *Client) fetchProviderKeyConfig(ctx context.Context, family string) (*response.ProviderKeyConfigResult, error) {
 	result := &response.ProviderKeyConfigResult{}
-	var raw json.RawMessage
-	statusCode, body, err := c.doManagementJSONRequest(ctx, path, &raw, kind)
+	raw, statusCode, body, err := c.fetchProviderKeyGroups(ctx, family)
 	result.StatusCode = statusCode
 	result.Body = body
 	if err != nil {
 		return result, err
 	}
-	payload, err := decodeProviderKeyConfigPayload(raw, payloadKey)
+	payload, err := providerconfig.DecodeV8ProviderKeyGroups(raw)
 	if err != nil {
-		return result, fmt.Errorf("decode management %s json: %w", kind, err)
+		return result, fmt.Errorf("decode management %s api keys json: %w", family, err)
 	}
 	result.Payload = payload
 	return result, nil
@@ -269,14 +325,13 @@ func (c *Client) fetchProviderKeyConfig(ctx context.Context, path string, payloa
 
 func (c *Client) FetchOpenAICompatibility(ctx context.Context) (*response.OpenAICompatibilityResult, error) {
 	result := &response.OpenAICompatibilityResult{}
-	var raw json.RawMessage
-	statusCode, body, err := c.doManagementJSONRequest(ctx, cpaManagementOpenAICompatibilityEndpoint, &raw, "openai compatibility")
+	raw, statusCode, body, err := c.fetchProviderKeyGroups(ctx, cpaProviderFamilyOpenAICompatibility)
 	result.StatusCode = statusCode
 	result.Body = body
 	if err != nil {
 		return result, err
 	}
-	payload, err := decodeOpenAICompatibilityPayload(raw, "openai-compatibility")
+	payload, err := providerconfig.DecodeV8OpenAICompatibilityGroups(raw)
 	if err != nil {
 		return result, fmt.Errorf("decode management openai compatibility json: %w", err)
 	}
@@ -284,42 +339,19 @@ func (c *Client) FetchOpenAICompatibility(ctx context.Context) (*response.OpenAI
 	return result, nil
 }
 
-func decodeProviderKeyConfigPayload(raw json.RawMessage, payloadKey string) ([]providerconfig.ProviderKeyConfig, error) {
-	var direct []providerconfig.ProviderKeyConfig
-	if err := json.Unmarshal(raw, &direct); err == nil {
-		return direct, nil
+// fetchProviderKeyGroups reads one family of the v8 config node api-keys. An
+// unset family is a successful empty snapshot, so its identities are replaced
+// by nothing just like an empty v0 list was.
+func (c *Client) fetchProviderKeyGroups(ctx context.Context, family string) (json.RawMessage, int, []byte, error) {
+	var raw json.RawMessage
+	statusCode, body, err := c.doManagementJSONRequest(ctx, cpaManagementProviderKeyGroupsEndpoint+family, &raw, family+" api keys")
+	if err != nil {
+		if isV8ConfigNodeMissing(err) {
+			return nil, statusCode, body, nil
+		}
+		return nil, statusCode, body, err
 	}
-	var wrapped map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &wrapped); err != nil {
-		return nil, err
-	}
-	payloadRaw, ok := wrapped[payloadKey]
-	if !ok {
-		return nil, fmt.Errorf("missing %s payload", payloadKey)
-	}
-	if err := json.Unmarshal(payloadRaw, &direct); err != nil {
-		return nil, err
-	}
-	return direct, nil
-}
-
-func decodeOpenAICompatibilityPayload(raw json.RawMessage, payloadKey string) ([]providerconfig.OpenAICompatibilityConfig, error) {
-	var direct []providerconfig.OpenAICompatibilityConfig
-	if err := json.Unmarshal(raw, &direct); err == nil {
-		return direct, nil
-	}
-	var wrapped map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &wrapped); err != nil {
-		return nil, err
-	}
-	payloadRaw, ok := wrapped[payloadKey]
-	if !ok {
-		return nil, fmt.Errorf("missing %s payload", payloadKey)
-	}
-	if err := json.Unmarshal(payloadRaw, &direct); err != nil {
-		return nil, err
-	}
-	return direct, nil
+	return raw, statusCode, body, nil
 }
 
 func firstNonEmptyString(values []string) string {
@@ -330,4 +362,49 @@ func firstNonEmptyString(values []string) string {
 		}
 	}
 	return ""
+}
+
+// FetchInFlightRequests reads CPA's live in-flight request counts (CPA >= v8.0.70).
+// Supported=false means this CPA has no such route; it is not a zero reading.
+func (c *Client) FetchInFlightRequests(ctx context.Context) (*response.InFlightRequestsResult, error) {
+	result := &response.InFlightRequestsResult{}
+	statusCode, _, err := c.doManagementJSONRequest(ctx, cpaManagementInFlightEndpoint, &result.Payload, "in-flight requests")
+	result.StatusCode = statusCode
+	if err != nil {
+		if isManagementRouteMissing(err) {
+			return result, nil
+		}
+		return result, err
+	}
+	result.Supported = true
+	return result, nil
+}
+
+// FetchServerID reads CPA's stable instance identity (CPA >= v8.1.0) without
+// passing the instance guard, because the guard itself uses it to verify the
+// binding. supported=false means this CPA predates server identity.
+func (c *Client) FetchServerID(ctx context.Context) (serverID string, supported bool, err error) {
+	if c == nil {
+		return "", false, fmt.Errorf("cpa client is nil")
+	}
+	if c.managementKey == "" {
+		return "", false, fmt.Errorf("cpa management key is required")
+	}
+	unguarded := *c
+	unguarded.instanceGuard = nil
+	var payload struct {
+		ServerID string `json:"server-id"`
+	}
+	_, _, err = unguarded.doManagementJSONRequest(ctx, cpaManagementServerIDEndpoint, &payload, "server id")
+	if err != nil {
+		if isManagementRouteMissing(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	serverID = strings.TrimSpace(payload.ServerID)
+	if serverID == "" {
+		return "", true, fmt.Errorf("management server id response is empty")
+	}
+	return serverID, true, nil
 }

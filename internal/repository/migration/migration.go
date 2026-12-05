@@ -43,6 +43,7 @@ const (
 	migrationMakeUsageEventCacheColumnsNullable     = "20260907_make_usage_event_cache_columns_nullable"
 	migrationCreateQuotaObservations                = "20260908_create_quota_observations"
 	migrationAddUsageIdentityAuthRenewal            = "20261103_add_usage_identity_auth_renewal"
+	migrationCreateCPAInstanceBindings              = "20261205_create_cpa_instance_bindings"
 )
 
 type schemaMigration struct {
@@ -130,6 +131,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationMakeUsageEventCacheColumnsNullable, run: makeUsageEventCacheColumnsNullableMigration},
 		{version: migrationCreateQuotaObservations, run: createQuotaObservationsMigration},
 		{version: migrationAddUsageIdentityAuthRenewal, run: addUsageIdentityAuthRenewalMigration},
+		{version: migrationCreateCPAInstanceBindings, run: createCPAInstanceBindingsMigration},
 	}
 }
 
