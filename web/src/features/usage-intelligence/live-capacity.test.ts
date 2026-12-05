@@ -1400,6 +1400,26 @@ describe("independent account and capacity presentation", () => {
     expect(row.disabled).toBe(true)
   })
 
+  it("shows a quota cooldown only while the CPA error event is newer than the metadata snapshot", () => {
+    const credential_error = {
+      occurred_at: "2026-12-05T06:10:00Z",
+      received_at: "2026-12-05T06:10:00Z",
+      disabled: false,
+      unavailable: true,
+      quota: { exceeded: true, reason: "credential_quota", next_recover_at: "2026-12-05T07:00:00Z" },
+    }
+    const current = buildLiveCapacityRows({ identities: [identity({ metadata_observed_at: "2026-12-05T06:00:00Z", credential_error })] })[0]
+    expect(accountNotices(current).map(({ label }) => label)).toEqual(["Quota cooldown"])
+    expect(current.credentialError?.quota?.reason).toBe("credential_quota")
+
+    const superseded = buildLiveCapacityRows({ identities: [identity({ metadata_observed_at: "2026-12-05T06:20:00Z", credential_error })] })[0]
+    expect(accountNotices(superseded)).toEqual([])
+    expect(superseded.credentialError).not.toBeNull()
+
+    const modelOnly = buildLiveCapacityRows({ identities: [identity({ credential_error: { ...credential_error, quota: null, model_state: { name: "gpt-5", unavailable: true, quota: { exceeded: true } } } })] })[0]
+    expect(accountNotices(modelOnly).map(({ label }) => label)).toEqual(["Quota cooldown: gpt-5"])
+  })
+
   it("recognizes an explicit sign-in state without requiring the separate flag", () => {
     const row = buildLiveCapacityRows({ identities: [identity({ auth_renewal: { renewal_state: "expired_sign_in_required" } })] })[0]
     expect(accountNotices(row)[0].label).toBe("Sign in required")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"cpa-usage/internal/cpa"
 	servicedto "cpa-usage/internal/service/dto"
@@ -52,5 +53,52 @@ func TestInstanceGuardedRedisSyncerPausesPullButNotLocalProcessingOnMismatch(t *
 	}
 	if _, err := syncer.ProcessRedisUsageInbox(context.Background()); err != nil || inner.processes != 1 {
 		t.Fatalf("already admitted inbox rows keep processing: err=%v processes=%d", err, inner.processes)
+	}
+}
+
+type countingSubscriptionSink struct {
+	admits   int
+	persists int
+	events   int
+}
+
+func (s *countingSubscriptionSink) AdmitCPASubscription(context.Context) error {
+	s.admits++
+	return nil
+}
+
+func (s *countingSubscriptionSink) PersistSubscribedRedisUsage(context.Context, []string, time.Time) (*servicedto.RedisInboxPullResult, error) {
+	s.persists++
+	return &servicedto.RedisInboxPullResult{}, nil
+}
+
+func (s *countingSubscriptionSink) RecordCPACredentialErrorEvent(context.Context, string, time.Time) error {
+	s.events++
+	return nil
+}
+
+type fixedServerIDProber struct{ serverID string }
+
+func (p fixedServerIDProber) FetchServerID(context.Context) (string, bool, error) {
+	return p.serverID, true, nil
+}
+
+func TestInstanceGuardedSubscriptionRefusesAnotherInstance(t *testing.T) {
+	guard, err := cpa.NewInstanceGuard(context.Background(), &fixedBindingStore{binding: cpa.InstanceBinding{ServerID: "instance-a"}}, fixedServerIDProber{serverID: "instance-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := &countingSubscriptionSink{}
+	usage := newInstanceGuardedSubscriptionSink(inner, guard)
+	errorsSink := newInstanceGuardedCredentialErrorSink(inner, guard)
+
+	if err := usage.AdmitCPASubscription(context.Background()); !errors.Is(err, cpa.ErrInstanceMismatch) || inner.admits != 0 {
+		t.Fatalf("subscribe to another instance must be refused: err=%v admits=%d", err, inner.admits)
+	}
+	if _, err := usage.PersistSubscribedRedisUsage(context.Background(), []string{"{}"}, time.Now()); !errors.Is(err, cpa.ErrInstanceMismatch) || inner.persists != 0 {
+		t.Fatalf("pushed usage must be refused while latched: err=%v persists=%d", err, inner.persists)
+	}
+	if err := errorsSink.RecordCPACredentialErrorEvent(context.Background(), "{}", time.Now()); !errors.Is(err, cpa.ErrInstanceMismatch) || inner.events != 0 {
+		t.Fatalf("errors-channel events must be refused while latched: err=%v events=%d", err, inner.events)
 	}
 }

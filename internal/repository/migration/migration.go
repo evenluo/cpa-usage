@@ -44,6 +44,7 @@ const (
 	migrationCreateQuotaObservations                = "20260908_create_quota_observations"
 	migrationAddUsageIdentityAuthRenewal            = "20261103_add_usage_identity_auth_renewal"
 	migrationAddUsageUpstreamObservationFields      = "20261205_add_usage_upstream_observation_fields"
+	migrationAddUsageIdentityCredentialError        = "20261205_add_usage_identity_credential_error"
 	migrationCreateCPAInstanceBindings              = "20261205_create_cpa_instance_bindings"
 )
 
@@ -133,6 +134,7 @@ func orderedMigrations() []databaseMigration {
 		{version: migrationCreateQuotaObservations, run: createQuotaObservationsMigration},
 		{version: migrationAddUsageIdentityAuthRenewal, run: addUsageIdentityAuthRenewalMigration},
 		{version: migrationAddUsageUpstreamObservationFields, run: addUsageUpstreamObservationFieldsMigration},
+		{version: migrationAddUsageIdentityCredentialError, run: addUsageIdentityCredentialErrorMigration},
 		{version: migrationCreateCPAInstanceBindings, run: createCPAInstanceBindingsMigration},
 	}
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -53,6 +54,49 @@ func (i redisUsageIntake) pull(ctx context.Context) (*servicedto.RedisInboxPullR
 	}
 	slog.Debug("redis usage inbox rows inserted", "queue_key", i.queueKey, "row_count", len(inboxRows))
 	return &servicedto.RedisInboxPullResult{Status: "completed", InsertedRows: len(inboxRows)}, nil
+}
+
+// persistSubscribed 把 SUBSCRIBE 推送的 usage 消息写入 redis_usage_inboxes。
+// CPA 在存在订阅者时不会把同一条记录再放进 LPOP 队列，所以订阅与 LPOP 两条路径
+// 交付的是互斥的消息集合；每个 inbox 行仍然独立拥有一次 attempt（ADR 0009），
+// 这里不做内容去重。CPA 的控制帧（support_refresh/refresh）不是 usage 记录，直接跳过。
+func (i redisUsageIntake) persistSubscribed(messages []string, receivedAt time.Time) (*servicedto.RedisInboxPullResult, error) {
+	usageMessages := make([]string, 0, len(messages))
+	for _, message := range messages {
+		if isCPAUsageChannelControlMessage(message) {
+			continue
+		}
+		usageMessages = append(usageMessages, message)
+	}
+	if len(usageMessages) == 0 {
+		return &servicedto.RedisInboxPullResult{Empty: true, Status: "empty"}, nil
+	}
+	inboxRows, err := insertRedisInboxMessages(i.db, i.queueKey, usageMessages, receivedAt.UTC())
+	if err != nil {
+		slog.Error("redis usage messages lost after subscription delivery",
+			"queue_key", i.queueKey,
+			"message_count", len(usageMessages),
+			"error", err,
+		)
+		return &servicedto.RedisInboxPullResult{Status: "failed"}, fmt.Errorf("redis usage messages lost after subscription delivery: persist inbox: %w", err)
+	}
+	return &servicedto.RedisInboxPullResult{Status: "completed", InsertedRows: len(inboxRows)}, nil
+}
+
+// isCPAUsageChannelControlMessage recognizes CPA's usage-channel control frames:
+// {"support_refresh":true} on subscribe and {"refresh":true} after credential
+// changes. A JSON object whose keys are only these flags carries no usage record.
+func isCPAUsageChannelControlMessage(message string) bool {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(message), &fields); err != nil || len(fields) == 0 {
+		return false
+	}
+	for key := range fields {
+		if key != "refresh" && key != "support_refresh" {
+			return false
+		}
+	}
+	return true
 }
 
 // process 只读取 pending/process_failed inbox 行并写入 usage_events。
