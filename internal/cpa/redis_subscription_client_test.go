@@ -109,3 +109,35 @@ func TestRedisSubscriptionCancellationEndsIdleSession(t *testing.T) {
 		t.Fatal("subscription did not stop after cancellation")
 	}
 }
+
+func TestRedisSubscriptionCancellationDuringMessageHandlerEndsSession(t *testing.T) {
+	release := make(chan struct{})
+	server := newRedisQueueTestServer(t, func(t *testing.T, conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		readRESPCommand(t, reader)
+		fmt.Fprint(conn, "+OK\r\n")
+		readRESPCommand(t, reader)
+		fmt.Fprint(conn, "*3\r\n$9\r\nsubscribe\r\n$5\r\nusage\r\n:1\r\n")
+		writePubSubFrame(conn, "message", "usage", `{"a":1}`)
+		<-release
+	})
+	defer close(release)
+	client := NewRedisQueueClientWithOptions(RedisQueueOptions{BaseURL: server.URL, ManagementKey: "secret", Timeout: time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- client.Subscribe(ctx, RedisSubscription{Channel: ManagementUsageChannel, Message: func(string) {
+			cancel()
+			// Give the cancellation watcher time to act before the loop resumes.
+			time.Sleep(50 * time.Millisecond)
+		}})
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected cancellation, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("subscription kept reading after cancellation during a message handler")
+	}
+}

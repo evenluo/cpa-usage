@@ -75,6 +75,9 @@ func (c *RedisQueueClient) Subscribe(ctx context.Context, subscription RedisSubs
 	go c.keepSubscriptionAlive(conn, keepaliveDone)
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		// A pong arrives at least once per keepalive interval while healthy.
 		_ = conn.SetReadDeadline(time.Now().Add(2*redisSubscriptionKeepaliveInterval + c.timeout))
 		value, err := readRESPValue(reader)
@@ -116,8 +119,10 @@ func (c *RedisQueueClient) openSubscriptionConnection(ctx context.Context, chann
 	}
 	// The subscription outlives any single request: only the caller's lifetime
 	// context interrupts it, while the handshake has its own bounded deadline.
+	// Cancellation closes the connection instead of moving its deadline, so a
+	// later read-deadline refresh in the stream loop cannot undo it.
 	stopContextWatch := context.AfterFunc(ctx, func() {
-		_ = conn.SetDeadline(time.Now())
+		_ = conn.Close()
 	})
 	stopCancellation := func() { stopContextWatch() }
 	fail := func(err error) (net.Conn, *bufio.Reader, func(), error) {
