@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react"
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router"
 import { Activity, BarChart3, Gauge, type LucideIcon } from "lucide-react"
 import { KpiCard } from "@/components/intelligence/kpi-card"
@@ -10,7 +11,7 @@ import { CanonicalTokenComposition } from "@/components/intelligence/canonical-t
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatCost, formatCompact, formatPercent } from "@/lib/format"
-import { getCanonicalCoverageLabel } from "@/features/usage-intelligence/view-model"
+import { getCanonicalCoverageLabel, TIME_RANGES } from "@/features/usage-intelligence/view-model"
 import { useUsageDashboard } from "@/features/usage-intelligence/use-usage-dashboard"
 import { resolveDashboardTab, type DashboardTab } from "@/features/usage-intelligence/dashboard-tabs"
 import { cn } from "@/lib/utils"
@@ -20,14 +21,30 @@ export const Route = createLazyFileRoute("/")({
 })
 
 const TAB_ITEMS: { value: DashboardTab; label: string; hint: string; icon: LucideIcon }[] = [
-  { value: "usage", label: "Usage", hint: "Follows the time range", icon: BarChart3 },
+  { value: "usage", label: "Usage", hint: "", icon: BarChart3 },
   { value: "health", label: "Health", hint: "Last 24h", icon: Activity },
   { value: "capacity", label: "Capacity", hint: "Live", icon: Gauge },
 ]
 
 function DashboardTabBar({ active, onSelect }: { active: DashboardTab; onSelect: (tab: DashboardTab) => void }) {
+  // WAI-ARIA tabs: arrow keys, Home and End move focus and selection together.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = TAB_ITEMS.findIndex((item) => item.value === active)
+    const nextIndex =
+      event.key === "ArrowRight" ? (index + 1) % TAB_ITEMS.length
+      : event.key === "ArrowLeft" ? (index - 1 + TAB_ITEMS.length) % TAB_ITEMS.length
+      : event.key === "Home" ? 0
+      : event.key === "End" ? TAB_ITEMS.length - 1
+      : -1
+    if (nextIndex < 0) return
+    event.preventDefault()
+    const next = TAB_ITEMS[nextIndex].value
+    onSelect(next)
+    document.getElementById(`dashboard-tab-${next}`)?.focus()
+  }
+
   return (
-    <div role="tablist" aria-label="Dashboard sections" className="flex max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card p-1">
+    <div role="tablist" aria-label="Dashboard sections" onKeyDown={onKeyDown} className="flex max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card p-1">
       {TAB_ITEMS.map((item) => {
         const Icon = item.icon
         const selected = active === item.value
@@ -39,7 +56,7 @@ function DashboardTabBar({ active, onSelect }: { active: DashboardTab; onSelect:
             id={`dashboard-tab-${item.value}`}
             aria-selected={selected}
             aria-controls="dashboard-tab-panel"
-            title={item.hint}
+            tabIndex={selected ? 0 : -1}
             onClick={() => onSelect(item.value)}
             className={cn(
               "flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
@@ -48,7 +65,7 @@ function DashboardTabBar({ active, onSelect }: { active: DashboardTab; onSelect:
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             {item.label}
-            {item.value !== "usage" ? <span className="text-[10px] opacity-60">{item.hint}</span> : null}
+            {item.hint ? <span className="text-[10px] opacity-60">{item.hint}</span> : null}
           </button>
         )
       })}
@@ -61,7 +78,7 @@ function DashboardPage() {
   const navigate = useNavigate({ from: "/" })
   const activeTab = resolveDashboardTab(search.tab)
   const selectTab = (tab: DashboardTab) => {
-    void navigate({ search: tab === "usage" ? {} : { tab }, replace: true })
+    void navigate({ search: tab === "usage" ? {} : { tab } })
   }
   const dashboard = useUsageDashboard(activeTab)
   const { summary } = dashboard.coreAnalyticsData ?? {}
@@ -83,7 +100,12 @@ function DashboardPage() {
         showTimeControls={activeTab === "usage"}
       />
 
-      <DashboardInsights surfaces={surfaces} />
+      <DashboardInsights
+        surfaces={surfaces}
+        onRetryCore={dashboard.retryCore}
+        showError={activeTab !== "usage"}
+        rangeLabel={activeTab === "usage" ? undefined : TIME_RANGES.find((item) => item.value === dashboard.range)?.label}
+      />
 
       <div id="dashboard-tab-panel" role="tabpanel" aria-labelledby={`dashboard-tab-${activeTab}`} className="space-y-6">
       {activeTab === "usage" ? (

@@ -154,10 +154,34 @@ export function DashboardAttention({
   )
 }
 
+interface DashboardInsightsProps {
+  surfaces: UsageDashboardSurfaces
+  onRetryCore: () => void
+  /** False where the core usage error card already reports the failure (the Usage tab). */
+  showError: boolean
+  /** Names the selected range where the range controls are hidden, e.g. "7 days". */
+  rangeLabel?: string
+}
+
 /**
- * Needs-attention signals from the selected-window analytics, shown above every tab.
- * Loading and failure stay with the core usage surfaces so the banner never flashes.
+ * Needs-attention signals from the selected-range analytics, shown above every tab.
+ * Loading never renders a placeholder so the banner does not flash on each visit.
  */
-export function DashboardInsights({ surfaces }: { surfaces: UsageDashboardSurfaces }) {
-  return surfaces.insights.status === "ready" ? <InsightRail insights={surfaces.insights.data} /> : null
+export function DashboardInsights({ surfaces, onRetryCore, showError, rangeLabel }: DashboardInsightsProps) {
+  if (surfaces.insights.status === "error") {
+    if (!showError) return null
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-2 text-sm text-red-500">
+        <span>Couldn't load warnings</span>
+        <Button type="button" size="sm" variant="outline" onClick={onRetryCore}>Retry</Button>
+      </div>
+    )
+  }
+  if (surfaces.insights.status !== "ready") return null
+  return (
+    <div className="space-y-1.5">
+      {rangeLabel ? <p className="text-xs text-muted-foreground">Warnings for the selected range: {rangeLabel}</p> : null}
+      <InsightRail insights={surfaces.insights.data} />
+    </div>
+  )
 }

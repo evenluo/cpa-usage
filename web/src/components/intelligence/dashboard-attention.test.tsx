@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { UsageDashboardSurfaces } from "@/features/usage-intelligence/surfaces"
 import type { Insight } from "@/types/api"
@@ -88,13 +89,35 @@ describe("DashboardAttention", () => {
 
 describe("DashboardInsights", () => {
   it("renders the insight rail when attention signals are ready", () => {
-    render(<DashboardInsights surfaces={makeSurfaces({ status: "ready", data: [sampleInsight] })} />)
+    render(<DashboardInsights surfaces={makeSurfaces({ status: "ready", data: [sampleInsight] })} onRetryCore={vi.fn()} showError />)
 
     expect(screen.getByText("Failures cluster")).toBeInTheDocument()
+    expect(screen.queryByText(/Warnings for the selected range/)).not.toBeInTheDocument()
   })
 
-  it.each(["loading", "error", "empty"] as const)("renders nothing while insights are %s", (status) => {
-    const { container } = render(<DashboardInsights surfaces={makeSurfaces({ status, data: [] })} />)
+  it("names the selected range where the range controls are hidden", () => {
+    render(<DashboardInsights surfaces={makeSurfaces({ status: "ready", data: [sampleInsight] })} onRetryCore={vi.fn()} showError rangeLabel="7 days" />)
+
+    expect(screen.getByText("Warnings for the selected range: 7 days")).toBeInTheDocument()
+  })
+
+  it.each(["loading", "empty"] as const)("renders nothing while insights are %s", (status) => {
+    const { container } = render(<DashboardInsights surfaces={makeSurfaces({ status, data: [] })} onRetryCore={vi.fn()} showError />)
+
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("wires the insight error retry to the core analytics retry", async () => {
+    const onRetryCore = vi.fn()
+    render(<DashboardInsights surfaces={makeSurfaces({ status: "error", data: [] })} onRetryCore={onRetryCore} showError />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }))
+
+    expect(onRetryCore).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves the error to the core usage card when asked", () => {
+    const { container } = render(<DashboardInsights surfaces={makeSurfaces({ status: "error", data: [] })} onRetryCore={vi.fn()} showError={false} />)
 
     expect(container).toBeEmptyDOMElement()
   })

@@ -185,6 +185,18 @@ test("dashboard renders account capacity, diagnostics, and analysis layers", asy
   await page.getByRole("tab", { name: /Usage/ }).click()
   await expect(page).not.toHaveURL(/tab=/)
   await expect(page.getByText("Trends")).toBeVisible()
+
+  // Keyboard: arrows move focus and selection together; Back returns to the previous tab.
+  await page.getByRole("tab", { name: /Usage/ }).press("ArrowRight")
+  await expect(page.getByRole("tab", { name: /Health/ })).toBeFocused()
+  await expect(page).toHaveURL(/[?&]tab=health/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/tab=/)
+
+  // Unknown tab values fall back to Usage.
+  await page.goto("/?tab=bogus")
+  await expect(page.getByRole("tab", { name: /Usage/ })).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByText("Trends")).toBeVisible()
   await expect(page.getByText("Needs attention", { exact: true })).toHaveCount(0)
   await expect(page.getByText("All providers metrics complete")).toHaveCount(0)
 })
