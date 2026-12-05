@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useToast } from "@/components/providers/toast-provider"
 import { useAPIKeys, useDeleteAPIKeyAlias, useDeleteAlias, useKeys, useUpdateAPIKeyAlias, useUpdateAlias } from "@/hooks/useKeys"
 import {
@@ -61,6 +61,7 @@ export function useKeyAliasWorkbench(): UseKeyAliasWorkbenchResult {
   const [filter, setFilter] = useState<KeyAliasFilter>("all")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
+  const cancelEdit = useCallback(() => setEditingId(null), [])
 
   const apiKeyRows = useMemo(() => normalizeAPIKeyRows(apiKeysQuery.data ?? []), [apiKeysQuery.data])
   const accountRows = useMemo(() => normalizeAccountKeyRows(accountsQuery.data ?? []), [accountsQuery.data])
@@ -93,6 +94,17 @@ export function useKeyAliasWorkbench(): UseKeyAliasWorkbenchResult {
     summaries["api-key"].unnamed === undefined || summaries.account.unnamed === undefined
       ? undefined
       : summaries["api-key"].unnamed + summaries.account.unnamed
+
+  // An edit only lives while its row stays visible; any change of the visible set closes it.
+  function updateQuery(next: string) {
+    setQuery(next)
+    setEditingId(null)
+  }
+
+  function updateFilter(next: KeyAliasFilter) {
+    setFilter(next)
+    setEditingId(null)
+  }
 
   function selectScope(next: KeyAliasScope) {
     setScope(next)
@@ -153,9 +165,9 @@ export function useKeyAliasWorkbench(): UseKeyAliasWorkbenchResult {
     scope,
     selectScope,
     query,
-    setQuery,
+    setQuery: updateQuery,
     filter,
-    setFilter,
+    setFilter: updateFilter,
     summaries,
     unnamedTotal,
     read: scope === "api-key" ? apiKeysRead : accountsRead,
@@ -163,7 +175,7 @@ export function useKeyAliasWorkbench(): UseKeyAliasWorkbenchResult {
     aliasUses,
     editingId,
     startEdit: (row) => setEditingId(row.id),
-    cancelEdit: () => setEditingId(null),
+    cancelEdit,
     commitEdit,
     clearAlias,
     pendingId,

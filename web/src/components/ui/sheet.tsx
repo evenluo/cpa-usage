@@ -10,7 +10,7 @@ export interface SheetProps {
   description?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  /** Blocks Escape and outside clicks, e.g. while a form has unsaved edits. */
+  /** False blocks Escape and outside clicks (e.g. unsaved edits); the close button stays and is labelled as discarding. */
   dismissible?: boolean
   className?: string
 }
@@ -42,12 +42,10 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
                 <Dialog.Description className="sr-only">{typeof title === "string" ? title : "Panel"}</Dialog.Description>
               )}
             </div>
-            {dismissible ? (
-              <Dialog.Close className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-                <X className="h-4 w-4" />
-                <span className="sr-only">Close</span>
-              </Dialog.Close>
-            ) : null}
+            <Dialog.Close className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X className="h-4 w-4" />
+              <span className="sr-only">{dismissible ? "Close" : "Discard changes and close"}</span>
+            </Dialog.Close>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
           {footer ? <div className="border-t border-border px-5 py-3">{footer}</div> : null}

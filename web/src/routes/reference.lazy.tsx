@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { createLazyFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { CostRatePanel } from "@/components/reference/cost-rate-panel"
 import { KeyAliasPanel } from "@/components/reference/key-alias-panel"
@@ -24,6 +25,14 @@ function ReferenceRoute() {
 export function ReferencePage({ tab, onSelectTab }: { tab: ReferenceTab; onSelectTab: (tab: ReferenceTab) => void }) {
   const aliases = useKeyAliasWorkbench()
   const rates = useCostRateWorkbench()
+  const { closeEditor } = rates
+  const { cancelEdit } = aliases
+
+  // Edits belong to the tab they started in; leaving it (tab click or browser Back) drops them.
+  useEffect(() => {
+    if (tab !== "rates") closeEditor()
+    if (tab !== "aliases") cancelEdit()
+  }, [tab, closeEditor, cancelEdit])
 
   return (
     <div className="animate-slide-up mx-auto max-w-7xl space-y-6">

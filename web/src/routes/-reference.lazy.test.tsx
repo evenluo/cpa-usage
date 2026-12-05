@@ -130,13 +130,13 @@ describe("Key alias panel", () => {
     vi.mocked(useKeyAliasWorkbench).mockReturnValue(workbench)
     render(<ReferencePage tab="aliases" onSelectTab={vi.fn()} />)
 
-    expect(screen.getByRole("radio", { name: /^Client keys\s*2$/ })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("button", { name: /^Client keys\s*2$/ })).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByText(/API keys your apps and tools send to CPA/)).toBeInTheDocument()
     expect(screen.getByText("Unnamed only (1)")).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: "Add alias for sk-b…eta" }))
     expect(workbench.startEdit).toHaveBeenCalledWith(unnamed)
-    await userEvent.click(screen.getByRole("radio", { name: /^Upstream accounts\s*0$/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^Upstream accounts\s*0$/ }))
     expect(workbench.selectScope).toHaveBeenCalledWith("account")
     await userEvent.click(screen.getByRole("checkbox", { name: "Unnamed only (1)" }))
     expect(workbench.setFilter).toHaveBeenCalledWith("unnamed")
@@ -220,7 +220,29 @@ describe("Cost rate panel", () => {
     await userEvent.click(save)
 
     expect(workbench.saveRate).toHaveBeenCalledWith("gpt-5", expect.objectContaining({ prompt: "2", completion: "10", priorityPrompt: "2.5" }))
-    expect(workbench.closeEditor).toHaveBeenCalled()
+    expect(workbench.closeEditor).toHaveBeenCalledWith("gpt-5")
+  })
+
+  it("ignores Escape while the draft has unsaved changes", async () => {
+    const workbench = rateWorkbench({ editingModel: "gpt-5" })
+    vi.mocked(useCostRateWorkbench).mockReturnValue(workbench)
+    render(<ReferencePage tab="rates" onSelectTab={vi.fn()} />)
+
+    const sheet = screen.getByRole("dialog")
+    await userEvent.type(within(sheet).getByRole("spinbutton", { name: "Completion" }), "5")
+    await userEvent.keyboard("{Escape}")
+    expect(workbench.closeEditor).not.toHaveBeenCalled()
+    expect(within(sheet).getByRole("button", { name: "Discard changes and close" })).toBeInTheDocument()
+    await userEvent.click(within(sheet).getByRole("button", { name: "Discard" }))
+    expect(workbench.closeEditor).toHaveBeenCalledWith()
+  })
+
+  it("closes an open rate editor when the page shows the alias tab", () => {
+    const workbench = rateWorkbench({ editingModel: "gpt-5" })
+    vi.mocked(useCostRateWorkbench).mockReturnValue(workbench)
+    render(<ReferencePage tab="aliases" onSelectTab={vi.fn()} />)
+
+    expect(workbench.closeEditor).toHaveBeenCalledWith()
   })
 
   it("keeps the editor open when saving fails", async () => {

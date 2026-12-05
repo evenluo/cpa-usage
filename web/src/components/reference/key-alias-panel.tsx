@@ -9,6 +9,8 @@ import { formatCompact, formatCost, formatRelativeAge } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { ReadFailure, RefreshFailure, SearchInput } from "./panel-parts"
 
+const AUTH_TYPE_LABELS: Record<string, string> = { oauth: "OAuth", apikey: "API key" }
+
 const ROW_GRID = "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_96px_96px_88px]"
 
 export function KeyAliasPanel({ workbench }: { workbench: UseKeyAliasWorkbenchResult }) {
@@ -21,7 +23,7 @@ export function KeyAliasPanel({ workbench }: { workbench: UseKeyAliasWorkbenchRe
     <section aria-label="Key aliases" className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
-          <div role="radiogroup" aria-label="Alias scope" className="flex flex-wrap gap-2">
+          <div role="group" aria-label="Alias scope" className="flex flex-wrap gap-2">
             {KEY_ALIAS_SCOPES.map((item) => (
               <ScopeButton
                 key={item.value}
@@ -86,8 +88,7 @@ function ScopeButton({ label, total, checked, onSelect }: { label: string; total
   return (
     <button
       type="button"
-      role="radio"
-      aria-checked={checked}
+      aria-pressed={checked}
       onClick={onSelect}
       className={cn(
         "rounded-full border px-3 py-1 text-sm transition-colors",
@@ -135,11 +136,12 @@ function KeyAliasRow({ row, scope, workbench }: { row: ReferenceKeyRow; scope: K
 
       <div className="col-span-3 min-w-0 md:col-span-1">
         <p className="truncate font-mono text-xs" title={row.identity}>{row.identity}</p>
+        {row.name && row.name !== row.identity ? <p className="truncate text-[11px] text-muted-foreground" title={row.name}>{row.name}</p> : null}
         {scope === "account" ? (
           <div className="mt-1 flex flex-wrap gap-1">
             {row.provider ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{row.provider}</Badge> : null}
             {row.type && row.type !== row.provider ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{row.type}</Badge> : null}
-            {row.auth_type_name ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{row.auth_type_name === "oauth" ? "OAuth" : "API key"}</Badge> : null}
+            {row.auth_type_name ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{AUTH_TYPE_LABELS[row.auth_type_name] ?? row.auth_type_name}</Badge> : null}
           </div>
         ) : null}
       </div>

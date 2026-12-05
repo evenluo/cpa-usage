@@ -119,6 +119,17 @@ describe("useKeyAliasWorkbench", () => {
     expect(result.current.rows.map((row) => row.id)).toEqual(["7"])
   })
 
+  it("closes the editor when search or filter changes the visible rows", () => {
+    const { result } = renderHook(() => useKeyAliasWorkbench())
+
+    act(() => result.current.startEdit(result.current.rows[0]))
+    act(() => result.current.setQuery("beta"))
+    expect(result.current.editingId).toBeNull()
+    act(() => result.current.startEdit(result.current.rows[0]))
+    act(() => result.current.setFilter("unnamed"))
+    expect(result.current.editingId).toBeNull()
+  })
+
   it("saves a trimmed alias for the active scope and closes the editor", async () => {
     updateAPIKeyAlias.mutateAsync.mockResolvedValue({ alias: "Beta" })
     updateAlias.mutateAsync.mockResolvedValue({ alias: "Ops" })

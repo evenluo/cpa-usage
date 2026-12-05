@@ -122,8 +122,8 @@ test("reference data controls are usable without viewport overflow", async ({ pa
   await page.goto("/reference")
 
   await page.getByPlaceholder("Search alias or key").fill("Agent")
-  await page.getByRole("radio", { name: /Upstream accounts/ }).click()
-  await page.getByRole("radio", { name: /Client keys/ }).click()
+  await page.getByRole("button", { name: /Upstream accounts/ }).click()
+  await page.getByRole("button", { name: /Client keys/ }).click()
   await page.getByRole("button", { name: /Edit alias for Agent API Key/ }).click()
   const aliasInput = page.getByRole("textbox", { name: /Alias for Agent API Key/ })
   await aliasInput.fill("Agent API Key Mobile")

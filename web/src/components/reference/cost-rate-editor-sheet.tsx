@@ -31,14 +31,14 @@ function CostRateEditor({ model, entry, workbench }: { model: string; entry?: Pr
   const set = (field: keyof CostRateDraft) => (value: string) => setDraft((current) => ({ ...current, [field]: value }))
 
   const save = async () => {
-    if (await workbench.saveRate(model, draft)) workbench.closeEditor()
+    if (await workbench.saveRate(model, draft)) workbench.closeEditor(model)
   }
 
   return (
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open) workbench.closeEditor()
+        if (!open && !workbench.saving) workbench.closeEditor()
       }}
       dismissible={!changed}
       title={<span className="font-mono text-lg">{model}</span>}
@@ -47,7 +47,7 @@ function CostRateEditor({ model, entry, workbench }: { model: string; entry?: Pr
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">{changed ? "Unsaved changes" : entry ? "No changes" : ""}</span>
           <div className="flex gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={workbench.closeEditor}>
+            <Button type="button" variant="ghost" size="sm" disabled={workbench.saving} onClick={() => workbench.closeEditor()}>
               {changed ? "Discard" : "Close"}
             </Button>
             <Button type="button" size="sm" disabled={!changed || workbench.saving} onClick={() => void save()}>

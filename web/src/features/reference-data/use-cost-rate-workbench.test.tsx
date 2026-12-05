@@ -81,6 +81,16 @@ describe("useCostRateWorkbench", () => {
     expect(result.current.editingModel).toBeNull()
   })
 
+  it("ignores a late close for a model that is no longer open", () => {
+    const { result } = renderHook(() => useCostRateWorkbench())
+
+    act(() => result.current.openEditor("configured-model"))
+    act(() => result.current.closeEditor("missing-model"))
+    expect(result.current.editingModel).toBe("configured-model")
+    act(() => result.current.closeEditor("configured-model"))
+    expect(result.current.editingModel).toBeNull()
+  })
+
   it("rejects incomplete or negative drafts without saving", async () => {
     const { result } = renderHook(() => useCostRateWorkbench())
     const empty = costRateDraftFromEntry(undefined)

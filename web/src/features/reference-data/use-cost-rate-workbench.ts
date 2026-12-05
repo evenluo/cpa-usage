@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useToast } from "@/components/providers/toast-provider"
 import { usePricing, useSavePricing } from "@/hooks/usePricing"
 import type { PricingEntry } from "@/types/api"
@@ -27,7 +27,8 @@ export interface UseCostRateWorkbenchResult {
   setFilter: (filter: CostRateFilter) => void
   editingModel: string | null
   openEditor: (model: string) => void
-  closeEditor: () => void
+  /** Closes the editor; with a model, only if that model is still the one open. */
+  closeEditor: (model?: string) => void
   /** Validates and saves one model's rates. Resolves true when saved. */
   saveRate: (model: string, draft: CostRateDraft) => Promise<boolean>
   saving: boolean
@@ -43,6 +44,10 @@ export function useCostRateWorkbench(): UseCostRateWorkbenchResult {
   const [editingModel, setEditingModel] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { data } = pricingQuery
+  const closeEditor = useCallback(
+    (model?: string) => setEditingModel((current) => (model === undefined || current === model ? null : current)),
+    [],
+  )
 
   const pricing = useMemo(() => data?.pricing ?? [], [data?.pricing])
   const pricingMap = useMemo(() => buildPricingMap(pricing), [pricing])
@@ -88,7 +93,7 @@ export function useCostRateWorkbench(): UseCostRateWorkbenchResult {
     setFilter,
     editingModel,
     openEditor: setEditingModel,
-    closeEditor: () => setEditingModel(null),
+    closeEditor,
     saveRate,
     saving,
   }
