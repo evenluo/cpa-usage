@@ -29,10 +29,8 @@ var (
 	DefaultWorkDir      = filepath.Join(".", "data")
 	DefaultSQLitePath   = filepath.Join(DefaultWorkDir, "app.db")
 	DefaultLogDir       = filepath.Join(DefaultWorkDir, "logs")
-	DefaultBackupDir    = filepath.Join(DefaultWorkDir, "backups")
 	workDirDatabaseName = filepath.Base(DefaultSQLitePath)
 	workDirLogsName     = filepath.Base(DefaultLogDir)
-	workDirBackupsName  = filepath.Base(DefaultBackupDir)
 )
 
 type Config struct {
@@ -68,14 +66,6 @@ type Config struct {
 	WorkDir string
 	// SQLitePath 是 SQLite 数据库文件路径。
 	SQLitePath string
-	// BackupEnabled 控制是否保存 SQLite 数据库备份文件。
-	BackupEnabled bool
-	// BackupDir 是 SQLite 数据库备份目录。
-	BackupDir string
-	// BackupInterval 是两次备份写入之间的最小间隔。
-	BackupInterval time.Duration
-	// BackupRetentionDays 是备份文件保留天数。
-	BackupRetentionDays int
 	// RequestTimeout 是访问 CPA HTTP 和 Redis TCP 的超时时间。
 	RequestTimeout time.Duration
 	// TLSSkipVerify 控制是否跳过 CPA HTTPS 和 Redis 队列 TLS 的证书验证。
@@ -175,27 +165,6 @@ func Load(options LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("REQUEST_TIMEOUT must be positive")
 	}
 
-	backupEnabled, err := getBool("BACKUP_ENABLED", true)
-	if err != nil {
-		return nil, err
-	}
-
-	backupInterval, err := getDuration("BACKUP_INTERVAL", 24*time.Hour)
-	if err != nil {
-		return nil, err
-	}
-	if backupInterval <= 0 {
-		return nil, fmt.Errorf("BACKUP_INTERVAL must be positive")
-	}
-
-	backupRetentionDays, err := getInt("BACKUP_RETENTION_DAYS", 7)
-	if err != nil {
-		return nil, err
-	}
-	if backupRetentionDays < 0 {
-		return nil, fmt.Errorf("BACKUP_RETENTION_DAYS must be non-negative")
-	}
-
 	logFileEnabled, err := getBool("LOG_FILE_ENABLED", true)
 	if err != nil {
 		return nil, err
@@ -263,10 +232,6 @@ func Load(options LoadOptions) (*Config, error) {
 		UsageRollupBackfillErrorBackoff: usageRollupBackfillErrorBackoff,
 		WorkDir:                         workDir,
 		SQLitePath:                      filepath.Join(workDir, workDirDatabaseName),
-		BackupEnabled:                   backupEnabled,
-		BackupDir:                       filepath.Join(workDir, workDirBackupsName),
-		BackupInterval:                  backupInterval,
-		BackupRetentionDays:             backupRetentionDays,
 		RequestTimeout:                  requestTimeout,
 		TLSSkipVerify:                   tlsSkipVerify,
 		LogLevel:                        getString("LOG_LEVEL", "info"),
@@ -379,7 +344,6 @@ func (cfg *Config) resolveRelativePaths(baseDir string) {
 	cfg.WorkDir = resolveRelativePath(baseDir, cfg.WorkDir)
 	cfg.SQLitePath = resolveRelativePath(baseDir, cfg.SQLitePath)
 	cfg.LogDir = resolveRelativePath(baseDir, cfg.LogDir)
-	cfg.BackupDir = resolveRelativePath(baseDir, cfg.BackupDir)
 }
 
 func resolveRelativePath(baseDir, value string) string {

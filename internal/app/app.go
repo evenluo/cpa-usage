@@ -42,18 +42,17 @@ type Options struct {
 }
 
 type App struct {
-	Config            *config.Config
-	DB                *gorm.DB
-	Router            *gin.Engine
-	Server            *http.Server
-	Poller            Runner
-	Subscriptions     *poller.RedisSubscriptions
-	Maintenance       *StorageCleanupRunner
-	MetadataSync      *MetadataSyncRunner
-	BackupMaintenance *DatabaseBackupRunner
-	RollupBackfill    *service.UsageRollupBackfillRunner
-	Quota             *quota.Service
-	LogCloser         io.Closer
+	Config         *config.Config
+	DB             *gorm.DB
+	Router         *gin.Engine
+	Server         *http.Server
+	Poller         Runner
+	Subscriptions  *poller.RedisSubscriptions
+	Maintenance    *StorageCleanupRunner
+	MetadataSync   *MetadataSyncRunner
+	RollupBackfill *service.UsageRollupBackfillRunner
+	Quota          *quota.Service
+	LogCloser      io.Closer
 
 	rollupBackfillReader repository.RollupBackfillReader
 	startedAt            time.Time
@@ -126,17 +125,6 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 			MaxBackoff:   cfg.RedisQueueErrorBackoff * 6,
 		},
 	)
-	var backupMaintenance *DatabaseBackupRunner
-	if cfg.BackupEnabled {
-		sqlDB, err := db.DB()
-		if err != nil {
-			_ = closeGormDB(db)
-			_ = logCloser.Close()
-			return nil, err
-		}
-		backupStore := newDatabaseBackupStore(sqlDB, cfg.BackupDir)
-		backupMaintenance = NewDatabaseBackupRunner(backupStore, backupStore, cfg.BackupInterval, cfg.BackupRetentionDays)
-	}
 
 	usageReader := repository.NewUsageReader(db)
 	usageIdentityReader := repository.NewUsageIdentityReader(db)
@@ -179,7 +167,6 @@ func NewWithConfig(cfg config.Config) (*App, error) {
 		Subscriptions:        redisSubscriptions,
 		Maintenance:          NewStorageCleanupRunner(syncService),
 		MetadataSync:         NewMetadataSyncRunner(syncService, cfg.MetadataSyncInterval),
-		BackupMaintenance:    backupMaintenance,
 		RollupBackfill:       rollupBackfillRunner,
 		Quota:                quotaService,
 		LogCloser:            logCloser,
@@ -332,13 +319,6 @@ func (a *App) backgroundTasks(ctx context.Context) []func() {
 		tasks = append(tasks, func() {
 			if err := a.MetadataSync.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("metadata sync stopped", "error", err)
-			}
-		})
-	}
-	if a.BackupMaintenance != nil {
-		tasks = append(tasks, func() {
-			if err := a.BackupMaintenance.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error("database backup stopped", "error", err)
 			}
 		})
 	}

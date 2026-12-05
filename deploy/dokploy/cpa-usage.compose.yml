@@ -25,9 +25,6 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FILE_ENABLED: ${LOG_FILE_ENABLED:-true}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
-      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
-      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-24h}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
     volumes:
       - cpa-usage-data:/data
     networks:

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"cpa-usage/internal/backup"
 	"cpa-usage/internal/config"
 	"cpa-usage/internal/entities"
 	"cpa-usage/internal/repository"
@@ -29,7 +28,6 @@ type budgetWorkload struct {
 	syncer      *service.SyncService
 	end         time.Time
 	seed, batch int
-	backupDir   string
 }
 type budgetResult struct{ p95, ingestion, wait time.Duration }
 
@@ -69,15 +67,15 @@ func newBudgetWorkload(t testing.TB, seed, batch int) *budgetWorkload {
 		messages[i] = budgetMessage(end.Add(-time.Minute), i)
 	}
 	syncer := service.NewSyncServiceWithOptions(app.DB, service.SyncServiceOptions{RedisQueue: budgetQueue{messages}, Now: func() time.Time { return end }})
-	return &budgetWorkload{app: app, syncer: syncer, end: end, seed: seed, batch: batch, backupDir: t.TempDir()}
+	return &budgetWorkload{app: app, syncer: syncer, end: end, seed: seed, batch: batch}
 }
 
 func budgetMessage(timestamp time.Time, i int) string {
 	return fmt.Sprintf(`{"timestamp":%q,"provider":"codex","model":"model-%d","source":"synthetic","auth_type":"oauth","request_id":"budget-%d","latency_ms":%d,"ttft_ms":100,"accounting_version":2,"generate":true,"stream":true,"token_breakdown":{"schema_version":2,"quality":"complete","total_tokens":120,"input":{"total_tokens":100,"uncached_tokens":70,"cache_read_tokens":20,"cache_write_tokens":10},"output":{"total_tokens":20,"non_reasoning_tokens":15,"reasoning_tokens":5},"unclassified_tokens":0}}`, timestamp.Format(time.RFC3339), i%12, i, 1000+i%10000)
 }
 
-// Exercise real HTTP handlers, durable inbox processing, hourly backfill and an
-// online backup concurrently. No remote service or app background runner starts.
+// Exercise real HTTP handlers, durable inbox processing and hourly backfill
+// concurrently. No remote service or app background runner starts.
 func (w *budgetWorkload) run(t testing.TB) budgetResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -143,9 +141,6 @@ func (w *budgetWorkload) run(t testing.TB) budgetResult {
 		if err := repository.RebuildUsageRollupsForBucketRange(w.app.DB.WithContext(ctx), w.end.Add(-24*time.Hour), w.end); err != nil {
 			errs <- err
 			return
-		}
-		if _, err := backup.NewWriter(w.backupDir).WriteDatabase(ctx, sqlDB, time.Now()); err != nil {
-			errs <- err
 		}
 	}()
 	close(start)
