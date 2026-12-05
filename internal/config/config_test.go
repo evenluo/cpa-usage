@@ -87,13 +87,13 @@ func withIsolatedEnvFiles(t *testing.T) {
 	executableDir = func() (string, error) { return exeDir, nil }
 }
 
-func TestLoadFromEnvAppliesDefaults(t *testing.T) {
+func TestLoadAppliesDefaults(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
 	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if cfg.AppPort != "8080" {
@@ -299,7 +299,7 @@ func TestDefaultTimeZoneIsLoadable(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvAppliesDefaultTimeZone(t *testing.T) {
+func TestLoadAppliesDefaultTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "")
@@ -308,7 +308,7 @@ func TestLoadFromEnvAppliesDefaultTimeZone(t *testing.T) {
 
 	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "Asia/Shanghai" {
@@ -316,7 +316,7 @@ func TestLoadFromEnvAppliesDefaultTimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvHonorsExplicitTimeZone(t *testing.T) {
+func TestLoadHonorsExplicitTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "UTC")
@@ -325,7 +325,7 @@ func TestLoadFromEnvHonorsExplicitTimeZone(t *testing.T) {
 
 	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "UTC" {
@@ -333,7 +333,7 @@ func TestLoadFromEnvHonorsExplicitTimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvHonorsExplicitIANATimeZone(t *testing.T) {
+func TestLoadHonorsExplicitIANATimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "America/New_York")
@@ -342,7 +342,7 @@ func TestLoadFromEnvHonorsExplicitIANATimeZone(t *testing.T) {
 
 	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "America/New_York" {
@@ -350,7 +350,7 @@ func TestLoadFromEnvHonorsExplicitIANATimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidTimeZone(t *testing.T) {
+func TestLoadRejectsInvalidTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "Not/AZone")
@@ -363,7 +363,7 @@ func TestLoadFromEnvRejectsInvalidTimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
+func TestLoadRequiresCriticalValues(t *testing.T) {
 	withIsolatedEnvFiles(t)
 
 	t.Run("missing base url", func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
 	})
 }
 
-func TestLoadFromEnvIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
+func TestLoadIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("USAGE_SYNC_MODE", "invalid")
@@ -432,14 +432,14 @@ func TestLoadFromEnvIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvUsesRedisQueueAddrOverride(t *testing.T) {
+func TestLoadUsesRedisQueueAddrOverride(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "https://cpa.example.com")
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_ADDR", "redis-stream.example.com:6380")
 
 	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if cfg.RedisQueueAddr != "redis-stream.example.com:6380" {
@@ -447,21 +447,21 @@ func TestLoadFromEnvUsesRedisQueueAddrOverride(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvIgnoresRemovedRedisQueueKeyOverride(t *testing.T) {
+func TestLoadIgnoresRemovedRedisQueueKeyOverride(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "https://cpa.example.com")
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_KEY", "custom-queue")
 
 	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 	if cfg.RedisQueueKey != RedisQueueKeyDefault {
 		t.Fatalf("expected removed redis queue key override to be ignored, got %q", cfg.RedisQueueKey)
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveRedisQueueBatchSize(t *testing.T) {
+func TestLoadRejectsNonPositiveRedisQueueBatchSize(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_BATCH_SIZE", "0")
@@ -472,7 +472,7 @@ func TestLoadFromEnvRejectsNonPositiveRedisQueueBatchSize(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvParsesOverrides(t *testing.T) {
+func TestLoadParsesOverrides(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("WORK_DIR", "/tmp/work")
@@ -502,7 +502,7 @@ func TestLoadFromEnvParsesOverrides(t *testing.T) {
 
 	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if !cfg.TLSSkipVerify {
@@ -519,7 +519,7 @@ func TestLoadFromEnvParsesOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveBackupInterval(t *testing.T) {
+func TestLoadRejectsNonPositiveBackupInterval(t *testing.T) {
 	for _, value := range []string{"0s", "-1h"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
@@ -534,7 +534,7 @@ func TestLoadFromEnvRejectsNonPositiveBackupInterval(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveRequestTimeout(t *testing.T) {
+func TestLoadRejectsNonPositiveRequestTimeout(t *testing.T) {
 	for _, value := range []string{"0s", "-1s"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
@@ -549,7 +549,7 @@ func TestLoadFromEnvRejectsNonPositiveRequestTimeout(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNegativeBackupRetentionDays(t *testing.T) {
+func TestLoadRejectsNegativeBackupRetentionDays(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("BACKUP_RETENTION_DAYS", "-1")
@@ -560,7 +560,7 @@ func TestLoadFromEnvRejectsNegativeBackupRetentionDays(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNegativeLogRetentionDays(t *testing.T) {
+func TestLoadRejectsNegativeLogRetentionDays(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("LOG_RETENTION_DAYS", "-1")
@@ -571,7 +571,7 @@ func TestLoadFromEnvRejectsNegativeLogRetentionDays(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveRedisQueueIdleInterval(t *testing.T) {
+func TestLoadRejectsNonPositiveRedisQueueIdleInterval(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_IDLE_INTERVAL", "0s")
@@ -582,7 +582,7 @@ func TestLoadFromEnvRejectsNonPositiveRedisQueueIdleInterval(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
+func TestLoadRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
 	for _, testCase := range []struct {
 		name    string
 		key     string
@@ -606,7 +606,7 @@ func TestLoadFromEnvRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvIgnoresRemovedRedisDrainEnvOverrides(t *testing.T) {
+func TestLoadIgnoresRemovedRedisDrainEnvOverrides(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_ERROR_BACKOFF", "20s")
@@ -614,14 +614,14 @@ func TestLoadFromEnvIgnoresRemovedRedisDrainEnvOverrides(t *testing.T) {
 
 	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 	if cfg.RedisQueueErrorBackoff != RedisQueueErrorBackoffDefault || cfg.MetadataSyncInterval != MetadataSyncIntervalDefault {
 		t.Fatalf("expected removed env overrides to be ignored, got error_backoff=%s metadata_interval=%s", cfg.RedisQueueErrorBackoff, cfg.MetadataSyncInterval)
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidBasePath(t *testing.T) {
+func TestLoadRejectsInvalidBasePath(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("APP_BASE_PATH", "cpa")
@@ -632,7 +632,7 @@ func TestLoadFromEnvRejectsInvalidBasePath(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveAuthSessionTTL(t *testing.T) {
+func TestLoadRejectsNonPositiveAuthSessionTTL(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("AUTH_SESSION_TTL", "0s")
@@ -643,7 +643,7 @@ func TestLoadFromEnvRejectsNonPositiveAuthSessionTTL(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidTrustedProxies(t *testing.T) {
+func TestLoadRejectsInvalidTrustedProxies(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("TRUSTED_PROXIES", "not-an-ip")
