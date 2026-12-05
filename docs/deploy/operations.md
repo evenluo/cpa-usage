@@ -8,9 +8,9 @@ CPA Usage has no built-in backup. Back up the data volume at the platform level,
 
 ## Schema baseline
 
-The migrations written before 2026-12-05 were squashed into a schema baseline. A fresh database is created from the current entities; an existing database that applied every pre-baseline migration (its `schema_migrations` ledger holds `20261205_add_service_tier_pricing`) is adopted onto the baseline at startup. A database that never got that far fails to start with `database predates the 2026-12 schema baseline`. To upgrade it, start an image built on or before 2026-12-05 once so the old migrations finish, then deploy the current image.
+The migrations written before 2026-12-05 were squashed into a schema baseline. A fresh database is created from the current entities; an existing database that applied every pre-baseline migration (its `schema_migrations` ledger holds `20261205_add_service_tier_pricing`) is adopted onto the baseline at startup. A database that never got that far fails to start with `database predates the 2026-12 schema baseline`. To upgrade it, start an image built from commit `382b9d1` (PR #197) through `703975a` once so the old migrations finish, then deploy the current image.
 
-New schema changes go through `internal/repository/migration`; `TestFreshSchemaMatchesGolden` fails when the entities change without a matching migration.
+New schema changes go through `internal/repository/migration`. `TestFreshSchemaMatchesGolden` fails when the entity schema changes, as a reminder that existing databases need a migration (regenerating the golden file alone silences it), and `TestMigrationsApplyToEveryExistingShape` runs every migration against both the fresh and the upgraded schema shapes.
 
 ## Seed Model Pricing
 

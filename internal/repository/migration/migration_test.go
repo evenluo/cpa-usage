@@ -3,7 +3,9 @@ package migration
 import (
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -121,5 +123,33 @@ func TestRunSchemaMigrationRollsBackAndLogsErrors(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `msg="schema migration failed"`) || !strings.Contains(logs.String(), "version=29990101_failing") {
 		t.Fatalf("expected an error log, got:\n%s", logs.String())
+	}
+}
+
+// TestMigrationsApplyToEveryExistingShape runs the baseline adoption and every
+// post-baseline migration against both schema shapes an existing deployment
+// can have: one created fresh from the entities and one upgraded through the
+// squashed migrations.
+func TestMigrationsApplyToEveryExistingShape(t *testing.T) {
+	for name, fixture := range map[string]string{
+		"fresh":    filepath.Join("..", "testdata", "fresh_schema.sql"),
+		"upgraded": filepath.Join("testdata", "upgraded_schema.sql"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := openShapeDatabase(t, fixture)
+			for range 2 {
+				if err := Run(db); err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+			}
+			want := []string{lastPreBaselineVersion, baselineVersion}
+			for _, migration := range orderedMigrations() {
+				want = append(want, migration.version)
+			}
+			sort.Strings(want)
+			if got := appliedVersions(t, db); !reflect.DeepEqual(got, want) {
+				t.Fatalf("applied versions = %v, want %v", got, want)
+			}
+		})
 	}
 }

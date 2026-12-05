@@ -91,7 +91,7 @@ func adoptBaseline(db *gorm.DB) error {
 		return err
 	}
 	if !complete {
-		return fmt.Errorf("%w: it lacks schema migration %s; start a CPA Usage image built before the baseline (any release up to 2026-12-05) once to finish the old migrations, then upgrade", ErrPredatesBaseline, lastPreBaselineVersion)
+		return fmt.Errorf("%w: it lacks schema migration %s; start a CPA Usage image built from commit 382b9d1 (PR #197) through 703975a once to finish the old migrations, then upgrade", ErrPredatesBaseline, lastPreBaselineVersion)
 	}
 	if err := db.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)", baselineVersion, time.Now().UTC()).Error; err != nil {
 		return fmt.Errorf("record schema baseline: %w", err)
