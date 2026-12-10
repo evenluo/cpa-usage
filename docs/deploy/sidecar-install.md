@@ -12,11 +12,12 @@ This is the supported path for an operator who already has CPA on the host.
 
 CPA Usage needs:
 
+- CPA v8, because the management surface it reads has no v0 fallback in this repository
 - a host-reachable CPA URL, usually `http://127.0.0.1:8317`
 - the CPA management key
-- `usage-statistics-enabled: true` on that CPA instance
+- `observability.usage.usage-statistics-enabled: true` on that CPA instance
 - a usage-queue RESP port that this host can reach
-- confirmation that no other collector will `LPOP` the same queue
+- confirmation that this is the only CPA Usage collector for that CPA instance
 
 ### Installer
 
@@ -40,7 +41,9 @@ export CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP=1
 5. Writes `$HOME/cpa-usage/docker-compose.yml`, `cpa-usage.service.yml`, and `.env`.
 6. Starts the sidecar and runs `scripts/smoke-cpa-usage.sh` against `http://127.0.0.1:8080/usage`.
 
-The installer does not change CPA configuration. If usage statistics are disabled, enable them in CPA and rerun. The stack Compose template does not run that check; keep `usage-statistics-enabled: true` in the mounted CPA config.
+Steps 2 and 3 use `/v0/management`, which CPA v8 still serves. CPA Usage itself reads the v8 management surface only.
+
+The installer does not change CPA configuration. If usage statistics are disabled, enable them in CPA and rerun. The stack Compose template does not run that check; keep `observability.usage.usage-statistics-enabled: true` in the mounted CPA config.
 
 Set `CPA_BASE_URL` when CPA is not on `127.0.0.1:8317`. Set `REDIS_QUEUE_ADDR` when the usage-queue RESP port is not the CPA HTTP host and port. An `https://` `CPA_BASE_URL` cannot derive the queue address automatically; set `REDIS_QUEUE_ADDR` to the host-reachable RESP `host:port`, and set `REDIS_QUEUE_TLS=true` only when that RESP port itself uses TLS.
 
@@ -69,7 +72,7 @@ cat deploy/example/release-pins.env deploy/example/cpa-usage.stack.env.example >
 cp deploy/example/cliproxyapi.config.example.yaml cliproxyapi/config.yaml
 ```
 
-Set `CPA_MANAGEMENT_KEY` in `.env` to the same value as `remote-management.secret-key` in `cliproxyapi/config.yaml`. Leave `usage-statistics-enabled: true`. Then:
+Set `CPA_MANAGEMENT_KEY` in `.env` to the same value as `management.secret-key` in `cliproxyapi/config.yaml`. Leave `observability.usage.usage-statistics-enabled: true`. Then:
 
 ```bash
 docker compose --env-file .env -f docker-compose.yml up -d
@@ -79,7 +82,7 @@ Published `http://127.0.0.1:8080/usage` uses password login. Same-origin sharing
 
 ## Queue ownership
 
-After start, CPA Usage consumes queue messages with Redis `LPOP` or HTTP `GET /v0/management/usage-queue`. Two collectors on one CPA queue compete and usage is incomplete. Keep a single collector for each CPA instance.
+After start, CPA Usage subscribes to the CPA `usage` channel as primary ingest and drains `LPOP usage` as backfill. Every subscriber receives every record, so a second CPA Usage collector on the same CPA instance ingests every record twice. Keep a single CPA Usage collector for each CPA instance. Other tools may subscribe alongside it; a tool that only uses `LPOP` sees an empty queue while CPA Usage is subscribed. See [ADR 0010](../adr/0010-subscribe-first-usage-ingest.md).
 
 ## Shared login
 
@@ -87,7 +90,7 @@ Password login works on `http://127.0.0.1:8080/usage`. Same-origin shared login 
 
 ## Compatibility
 
-This path is additive. Existing Dokploy, cutover, and local `make dev-backend` workflows are unchanged.
+This path is additive. Existing Dokploy and local `make dev-backend` workflows are unchanged.
 
 `scripts/smoke-cpa-usage.sh` still checks the CPA root path by default. The sidecar installer sets `REQUIRE_CPA_ROOT=false` because the published dashboard port is not the CPA origin.
 

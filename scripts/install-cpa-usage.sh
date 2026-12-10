@@ -142,19 +142,20 @@ prompt_secret() {
 confirm_queue_ownership() {
   cat <<'EOF'
 This installer starts one CPA Usage collector.
-After start, this collector consumes the CPA usage queue with Redis LPOP
-or HTTP GET /v0/management/usage-queue. A second collector on the same
-queue competes for messages and usage becomes incomplete.
+After start, this collector subscribes to the CPA usage channel and drains
+LPOP usage as backfill. Every subscriber receives every record, so a second
+CPA Usage collector on the same CPA instance ingests every record twice.
+A tool that only uses LPOP sees an empty queue while CPA Usage is subscribed.
 EOF
   if [[ "${CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP:-}" == "1" ]]; then
     say "Queue ownership accepted via CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP=1."
     return
   fi
   if [[ ! -t 0 ]]; then
-    die "Set CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP=1 after confirming this is the only collector."
+    die "Set CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP=1 after confirming this is the only CPA Usage collector."
   fi
   local answer=""
-  printf 'This host will be the only collector for this CPA queue. Type yes to continue: ' >&2
+  printf 'This host will be the only CPA Usage collector for this CPA instance. Type yes to continue: ' >&2
   IFS= read -r answer
   [[ "$answer" == "yes" ]] || die "aborted."
 }

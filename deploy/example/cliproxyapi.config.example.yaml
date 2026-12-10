@@ -1,17 +1,25 @@
-# Minimal CPA config for deploy/example/cpa-usage.stack.compose.yml.
+# Minimal CPA config for deploy/example/cpa-usage.stack.compose.yml, in the CPA v8 layout.
 # Replace the management secret before starting. CPA Usage does not write this
 # file after start.
-host: ""
-port: 8317
+config-version: 8
 
-remote-management:
+server:
+  host: ""
+  port: 8317
+
+management:
   allow-remote: true
   secret-key: "replace-with-your-management-key"
   disable-control-panel: false
 
-auth-dir: "/root/.cli-proxy-api"
+oauth:
+  auth-dir: "/root/.cli-proxy-api"
 
-# Required for CPA Usage ingestion. The sidecar installer checks this through
-# the CPA management API. The stack Compose template does not.
-usage-statistics-enabled: true
-redis-usage-queue-retention-seconds: 60
+observability:
+  usage:
+    # Required for CPA Usage ingestion. The sidecar installer checks this through
+    # the CPA management API. The stack Compose template does not.
+    usage-statistics-enabled: true
+    # Maximum retention, so records queued while no subscriber is attached survive
+    # a CPA Usage restart. See docs/adr/0010-subscribe-first-usage-ingest.md.
+    redis-usage-queue-retention-seconds: 3600
