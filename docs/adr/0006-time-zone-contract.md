@@ -12,7 +12,7 @@ CPA Usage stores timestamps and rollup buckets in UTC and applies the business t
 - Hour-granularity buckets stay UTC-aligned (`%Y-%m-%dT%H:00:00Z` for the raw fallback path; rollup buckets are already UTC).
 - Compute Today/Yesterday analysis windows as business-timezone calendar-day boundaries (`time.Local` day start/end) and convert the resulting boundaries to UTC before querying. Rolling windows (`24h`, `7d`, `30d`) anchor on `time.Now().UTC()`.
 - Keep all SQL filter boundaries in UTC (`StartTime.UTC()` / `EndTime.UTC()`); never compare localtime strings against stored timestamps.
-- Use the business timezone for operational scheduling that is calendar-relative: daily storage cleanup and database backup at fixed local times, and daily log-file rotation.
+- Use the business timezone for operational scheduling that is calendar-relative: daily storage cleanup at fixed local times, and daily log-file rotation.
 - Backfill and rollup maintenance progress in UTC hour buckets: `target_bucket_start` and `covered_bucket_start` are UTC-aligned.
 - Do not convert stored UTC values into a different timezone at the presentation boundary; the frontend formats UTC instants into the operator's locale without shifting the underlying instant.
 

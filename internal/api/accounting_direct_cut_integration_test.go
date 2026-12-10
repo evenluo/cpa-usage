@@ -86,17 +86,6 @@ func TestAccountingDirectCutAcrossIntakeAnalyticsEvidenceAndExport(t *testing.T)
 	if !reflect.DeepEqual(raw["summary"], rolled["summary"]) || !reflect.DeepEqual(raw["trend"], rolled["trend"]) {
 		t.Fatalf("raw/rollup changed canonical metrics: raw=%+v rollup=%+v", raw, rolled)
 	}
-	var overview struct {
-		Series struct {
-			CostStatus map[string]string `json:"cost_status"`
-		} `json:"series"`
-	}
-	if err := json.Unmarshal(get("/api/v1/usage/overview?range=custom&start=2026-09-07T08:00:00Z&end=2026-09-07T09:00:00Z").Body.Bytes(), &overview); err != nil {
-		t.Fatal(err)
-	}
-	if overview.Series.CostStatus["2026-09-07T08:00:00Z"] != "partial" {
-		t.Fatalf("overview bucket must qualify its incomplete estimate: %+v", overview.Series)
-	}
 	window := "range=24h&window_end=2026-09-07T09:00:00Z"
 	var evidence struct {
 		Events []struct {

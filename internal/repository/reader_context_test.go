@@ -21,14 +21,14 @@ func TestUsageReaderListUsageEventsHonorsCancelledContext(t *testing.T) {
 	}
 }
 
-func TestAnalyticsReaderGetAnalyticsSummaryHonorsCancelledContext(t *testing.T) {
+func TestAnalyticsReaderGetAnalyticsCoreHonorsCancelledContext(t *testing.T) {
 	db := openTestDatabase(t)
 	end := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	start := end.Add(-24 * time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := NewAnalyticsReader(db).GetAnalyticsSummary(ctx, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end}, Range: "24h", FixedWindowEnd: &end})
+	_, err := NewAnalyticsReader(db).GetAnalyticsCore(ctx, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end}, Range: "24h", FixedWindowEnd: &end})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}

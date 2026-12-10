@@ -28,11 +28,17 @@ type analyticsAggregateSource struct {
 	completePromptTokensExpr         string
 	completeCacheReadTokensExpr      string
 	completeOutputTokensExpr         string
-	providerExpr                     string
-	modelExpr                        string
-	latencySumExpr                   string
-	latencyCountExpr                 string
-	lastUsedAtExpr                   string
+	completeCacheWriteTokensExpr     string
+	completeCacheWrite1hTokensExpr   string
+	// pricingTierExpr is the row's normalized billed service tier.
+	pricingTierExpr          string
+	upstreamCostExpr         string
+	upstreamCostAttemptsExpr string
+	providerExpr             string
+	modelExpr                string
+	latencySumExpr           string
+	latencyCountExpr         string
+	lastUsedAtExpr           string
 	// firstUsedAtExpr 仅 raw events 有精确事实；rollup 不伪造 first-used。
 	firstUsedAtExpr string
 	// identityAuthTypeExpr/identityExpr 是 Key Alias 维度的身份列；apiKeyIdentityExpr 是 API Key 维度的身份列。
@@ -81,20 +87,25 @@ func analyticsEventsAggregateSource() analyticsAggregateSource {
 			AND COALESCE(usage_events.canonical_cache_read_tokens, 0) = 0
 			AND COALESCE(usage_events.canonical_output_tokens, 0) = 0
 			THEN 1 ELSE 0 END`,
-		completePromptTokensExpr:    "(" + completeToken("canonical_uncached_tokens") + " + " + completeToken("canonical_cache_write_tokens") + ")",
-		completeCacheReadTokensExpr: completeToken("canonical_cache_read_tokens"),
-		completeOutputTokensExpr:    completeToken("canonical_output_tokens"),
-		providerExpr:                "TRIM(usage_events.provider)",
-		modelExpr:                   "TRIM(usage_events.model)",
-		latencySumExpr:              "CASE WHEN usage_events.latency_ms > 0 THEN usage_events.latency_ms ELSE 0 END",
-		latencyCountExpr:            "CASE WHEN usage_events.latency_ms > 0 THEN 1 ELSE 0 END",
-		lastUsedAtExpr:              "usage_events.timestamp",
-		firstUsedAtExpr:             "usage_events.timestamp",
-		identityAuthTypeExpr:        analyticsUsageIdentityAuthTypeSQLExpression(),
-		identityExpr:                analyticsUsageIdentitySQLExpression(),
-		apiKeyIdentityExpr:          analyticsAPIKeyIdentitySQLExpression(),
-		accounting:                  accounting,
-		bucketExpr:                  analyticsBucketSQLExpression,
+		completePromptTokensExpr:       "(" + completeToken("canonical_uncached_tokens") + " + " + completeToken("canonical_cache_write_tokens") + ")",
+		completeCacheReadTokensExpr:    completeToken("canonical_cache_read_tokens"),
+		completeOutputTokensExpr:       completeToken("canonical_output_tokens"),
+		completeCacheWriteTokensExpr:   completeToken("canonical_cache_write_tokens"),
+		completeCacheWrite1hTokensExpr: completeToken("cache_write_1h_tokens"),
+		pricingTierExpr:                pricingTierSQLExpression("usage_events"),
+		upstreamCostExpr:               "COALESCE(usage_events.upstream_cost_usd, 0)",
+		upstreamCostAttemptsExpr:       "CASE WHEN usage_events.upstream_cost_usd IS NOT NULL THEN 1 ELSE 0 END",
+		providerExpr:                   "TRIM(usage_events.provider)",
+		modelExpr:                      "TRIM(usage_events.model)",
+		latencySumExpr:                 "CASE WHEN usage_events.latency_ms > 0 THEN usage_events.latency_ms ELSE 0 END",
+		latencyCountExpr:               "CASE WHEN usage_events.latency_ms > 0 THEN 1 ELSE 0 END",
+		lastUsedAtExpr:                 "usage_events.timestamp",
+		firstUsedAtExpr:                "usage_events.timestamp",
+		identityAuthTypeExpr:           analyticsUsageIdentityAuthTypeSQLExpression(),
+		identityExpr:                   analyticsUsageIdentitySQLExpression(),
+		apiKeyIdentityExpr:             analyticsAPIKeyIdentitySQLExpression(),
+		accounting:                     accounting,
+		bucketExpr:                     analyticsBucketSQLExpression,
 		baseQuery: func(db *gorm.DB, filter dto.AnalyticsFilter) *gorm.DB {
 			return applyAnalyticsQueryFilter(db.Model(&entities.UsageEvent{}), filter)
 		},
@@ -136,6 +147,11 @@ func analyticsRollupsAggregateSource() analyticsAggregateSource {
 		completePromptTokensExpr:         "usage_rollups_hourly.canonical_complete_prompt_tokens",
 		completeCacheReadTokensExpr:      "usage_rollups_hourly.canonical_complete_cache_read_tokens",
 		completeOutputTokensExpr:         "usage_rollups_hourly.canonical_complete_output_tokens",
+		completeCacheWriteTokensExpr:     "usage_rollups_hourly.canonical_complete_cache_write_tokens",
+		completeCacheWrite1hTokensExpr:   "usage_rollups_hourly.canonical_complete_cache_write_1h_tokens",
+		pricingTierExpr:                  "usage_rollups_hourly.pricing_tier",
+		upstreamCostExpr:                 "usage_rollups_hourly.upstream_cost_usd",
+		upstreamCostAttemptsExpr:         "usage_rollups_hourly.upstream_cost_attempts",
 		providerExpr:                     "TRIM(usage_rollups_hourly.provider)",
 		modelExpr:                        "TRIM(usage_rollups_hourly.model)",
 		latencySumExpr:                   "usage_rollups_hourly.total_latency_ms",
@@ -181,19 +197,19 @@ func analyticsRollupsAccountingAggregateSource() analyticsAccountingAggregateSou
 
 // analyticsSourceCostSQLExpression 渲染该源的 Cost 表达式。
 func analyticsSourceCostSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCostSQLExpressionWithPromptTokens(source.completePromptTokensExpr, source.completeOutputTokensExpr, source.completeCacheReadTokensExpr)
+	return analyticsCostSQLExpression(source.pricingTierExpr, source.completePromptTokensExpr, source.completeOutputTokensExpr, source.completeCacheReadTokensExpr, source.completeCacheWriteTokensExpr, source.completeCacheWrite1hTokensExpr)
 }
 
 func analyticsSourceCacheSavingsSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsSQLExpressionFor(source.completeCacheReadTokensExpr)
+	return analyticsCacheSavingsSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr)
 }
 
 func analyticsSourceCacheSavingsEligibleSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsEligibleSQLExpressionFor(source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
+	return analyticsCacheSavingsEligibleSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
 }
 
 func analyticsSourceCacheSavingsIneligibleSQLExpression(source analyticsAggregateSource) string {
-	return analyticsCacheSavingsIneligibleSQLExpressionFor(source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
+	return analyticsCacheSavingsIneligibleSQLExpressionFor(source.pricingTierExpr, source.completeCacheReadTokensExpr, source.completeAttemptsExpr)
 }
 
 func analyticsSourceMissingPricingSQLExpression(source analyticsAggregateSource) string {
@@ -236,7 +252,9 @@ func analyticsSummarySelect(source analyticsAggregateSource) string {
 			COALESCE(SUM(` + analyticsPositiveTokenSQLExpression(source.cacheReadObservedInputTokensExpr) + `), 0) AS cache_read_observed_input_tokens,
 			COALESCE(SUM(` + analyticsSourceCacheSavingsSQLExpression(source) + `), 0) AS cache_savings,
 			COALESCE(SUM(` + analyticsSourceCacheSavingsEligibleSQLExpression(source) + `), 0) AS cache_savings_eligible_rows,
-			COALESCE(SUM(` + analyticsSourceCacheSavingsIneligibleSQLExpression(source) + `), 0) AS cache_savings_ineligible_rows,` +
+			COALESCE(SUM(` + analyticsSourceCacheSavingsIneligibleSQLExpression(source) + `), 0) AS cache_savings_ineligible_rows,
+			COALESCE(SUM(` + source.upstreamCostExpr + `), 0) AS upstream_cost_usd,
+			COALESCE(SUM(` + source.upstreamCostAttemptsExpr + `), 0) AS upstream_cost_attempts,` +
 		analyticsAccountingSummarySelect(source.accounting)
 }
 

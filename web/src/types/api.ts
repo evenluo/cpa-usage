@@ -27,6 +27,14 @@ export interface UsageAttemptFacts {
   stream: boolean | null
   request_service_tier: string | null
   response_service_tier: string | null
+  /** Tier CPA sent upstream after protocol translation and payload overrides. */
+  effective_service_tier: string | null
+  /** Tier reported inside the upstream usage object. */
+  upstream_service_tier: string | null
+  /** Model name the upstream response reported; null when not reported. */
+  response_model: string | null
+  /** Cost the upstream reported for this attempt; null when it reported none. */
+  upstream_cost: UpstreamAttemptCost | null
   /** Null for attempts that report reasoning: TTFT cannot bound their generation window. */
   output_tps: number | null
   /** Canonical output over the whole attempt latency, including queueing, prefill and reasoning. */
@@ -34,7 +42,21 @@ export interface UsageAttemptFacts {
   accounting: CanonicalComposition<number | null> & {
     state: AccountingState
     quality: AccountingQuality | null
+    input: { cache_write_5m_tokens: number | null; cache_write_1h_tokens: number | null }
   }
+}
+
+export interface UpstreamAttemptCost {
+  cost_usd: number | null
+  is_byok: boolean | null
+  /** Charge from the BYOK provider itself; shown beside cost_usd, never added to it. */
+  upstream_inference_cost_usd: number | null
+}
+
+/** Upstream-reported spend over the attempts whose upstream returned a cost. */
+export interface UpstreamCostSummary {
+  total_usd: number
+  attempts: number
 }
 
 export interface AnalyticsSummary {
@@ -56,6 +78,7 @@ export interface AnalyticsSummary {
   cache_read_coverage: number
   cache_read_share_state: CacheReadShareState
   estimated_cache_savings?: number
+  upstream_cost: UpstreamCostSummary
 }
 
 export interface TrendPoint {
@@ -205,6 +228,36 @@ export interface AuthRenewalObservation {
   refresh_error?: AuthRefreshErrorObservation | null
 }
 
+export interface CredentialQuotaState {
+  exceeded: boolean
+  reason?: string | null
+  next_recover_at?: string | null
+  backoff_level?: number | null
+}
+
+/** Latest CPA errors-channel event for a credential; upstream bodies and messages are never included. */
+export interface CredentialErrorObservation {
+  occurred_at: string
+  received_at: string
+  provider?: string | null
+  model?: string | null
+  status_code?: number | null
+  code?: string | null
+  retryable?: boolean | null
+  auth_status?: NonNullable<KeyIdentity["status"]> | null
+  disabled: boolean
+  unavailable: boolean
+  next_retry_after?: string | null
+  quota?: CredentialQuotaState | null
+  model_state?: {
+    name: string
+    status?: NonNullable<KeyIdentity["status"]> | null
+    unavailable: boolean
+    next_retry_after?: string | null
+    quota?: CredentialQuotaState | null
+  } | null
+}
+
 export interface KeyIdentity {
   id: number
   name: string
@@ -224,6 +277,7 @@ export interface KeyIdentity {
   auth_renewal?: AuthRenewalObservation | null
   passive_quota?: PassiveQuotaObservation | null
   passive_model_quotas?: PassiveModelQuotaObservation[] | null
+  credential_error?: CredentialErrorObservation | null
   plan_type?: string | null
   active_start?: string | null
   active_until?: string | null
@@ -596,6 +650,44 @@ export interface PricingEntry {
   prompt_price_per_1m: number
   completion_price_per_1m: number
   cache_price_per_1m: number
+  /** Null keeps cache-write input at the prompt rate. */
+  cache_write_price_per_1m: number | null
+  /** Null keeps 1h-TTL cache-write input at the cache-write rate. */
+  cache_write_1h_price_per_1m: number | null
+  /** Rates for attempts billed at the priority (OpenAI "Fast") tier. On save, null clears them. */
+  priority: ServiceTierPrices | null
+  /** Rates for attempts billed at the flex tier. On save, null clears them. */
+  flex: ServiceTierPrices | null
+}
+
+/** Optional per-1M rates of one service tier; each null keeps the standard rate. */
+export interface ServiceTierPrices {
+  prompt_price_per_1m: number | null
+  completion_price_per_1m: number | null
+  cache_price_per_1m: number | null
+  /** Null keeps the standard cache-write rate, then the tier prompt rate. */
+  cache_write_price_per_1m: number | null
+}
+
+export type PriceSyncSource = "litellm" | "models.dev"
+export type PriceSyncStatus = "new" | "changed" | "unchanged" | "not_found"
+
+/** One model's catalog diff. Proposed keeps stored rates the catalog does not state. */
+export interface PriceSyncModel {
+  model: string
+  status: PriceSyncStatus
+  catalog_key: string
+  current: PricingEntry | null
+  proposed: PricingEntry | null
+  changed_fields: string[]
+  notes: string[]
+}
+
+export interface PriceSyncPreview {
+  source: PriceSyncSource
+  fetched_at: string
+  catalog_models: number
+  models: PriceSyncModel[]
 }
 
 export interface PricingPayload {
@@ -624,12 +716,13 @@ export interface StatusPayload {
     failed_at?: string
     last_error?: string
   }
+  ingestion?: IngestionStatusPayload
 }
 
-export interface MetricsPayload {
-  uptime_seconds?: number
-  poller_running?: boolean
-  poller_sync_running?: boolean
+/** Ingestion health carried by /status. */
+export interface IngestionStatusPayload {
+  usage_subscription_state?: string
+  errors_subscription_state?: string
   redis_inbox_pending?: number
   redis_events_processed_total?: number
   redis_events_processed_batches_total?: number
@@ -662,10 +755,33 @@ export interface ServiceHealth {
   block_details: ServiceHealthBlock[]
 }
 
-export interface UsageOverviewResponse {
+export interface RequestHealthResponse {
   service_health: ServiceHealth
 }
 
-export interface RequestHealthResponse {
-  service_health: ServiceHealth
+export type CPAInstanceState = "pending" | "verified" | "unsupported" | "mismatch"
+
+/** GET /api/v1/cpa/instance: the CPA server ID this database is bound to. */
+export interface CPAInstancePayload {
+  state: CPAInstanceState
+  bound_server_id?: string
+  bound_at?: string
+  observed_server_id?: string
+  last_verified_at?: string
+  mismatch_at?: string
+  last_probe_error?: string
+}
+
+export interface CPAInFlightProviderCount {
+  provider: string
+  in_flight: number
+}
+
+/** GET /api/v1/cpa/in-flight: live CPA request counts; supported=false means CPA < v8.0.70. */
+export interface CPAInFlightPayload {
+  supported: boolean
+  in_flight: number
+  oldest_started_at?: string
+  by_provider: CPAInFlightProviderCount[]
+  observed_at: string
 }

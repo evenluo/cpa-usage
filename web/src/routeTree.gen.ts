@@ -11,14 +11,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
+import { Route as ReferenceRouteImport } from './routes/reference'
 import { Route as RequestsRouteImport } from './routes/requests'
 
-const IndexLazyRouteImport = createFileRoute('/')()
 const LoginLazyRouteImport = createFileRoute('/login')()
 const OperationsLazyRouteImport = createFileRoute('/operations')()
-const ReferenceLazyRouteImport = createFileRoute('/reference')()
 
-const IndexLazyRoute = IndexLazyRouteImport.update({
+const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
@@ -33,7 +33,7 @@ const OperationsLazyRoute = OperationsLazyRouteImport.update({
   path: '/operations',
   getParentRoute: () => rootRouteImport,
 } as any).lazy(() => import('./routes/operations.lazy').then((d) => d.Route))
-const ReferenceLazyRoute = ReferenceLazyRouteImport.update({
+const ReferenceRoute = ReferenceRouteImport.update({
   id: '/reference',
   path: '/reference',
   getParentRoute: () => rootRouteImport,
@@ -45,41 +45,41 @@ const RequestsRoute = RequestsRouteImport.update({
 } as any).lazy(() => import('./routes/requests.lazy').then((d) => d.Route))
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
+  '/reference': typeof ReferenceRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
-  '/reference': typeof ReferenceLazyRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
+  '/reference': typeof ReferenceRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
-  '/reference': typeof ReferenceLazyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexLazyRoute
+  '/': typeof IndexRoute
+  '/reference': typeof ReferenceRoute
   '/requests': typeof RequestsRoute
   '/login': typeof LoginLazyRoute
   '/operations': typeof OperationsLazyRoute
-  '/reference': typeof ReferenceLazyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/requests' | '/login' | '/operations' | '/reference'
+  fullPaths: '/' | '/reference' | '/requests' | '/login' | '/operations'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/requests' | '/login' | '/operations' | '/reference'
-  id: '__root__' | '/' | '/requests' | '/login' | '/operations' | '/reference'
+  to: '/' | '/reference' | '/requests' | '/login' | '/operations'
+  id: '__root__' | '/' | '/reference' | '/requests' | '/login' | '/operations'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexLazyRoute: typeof IndexLazyRoute
+  IndexRoute: typeof IndexRoute
+  ReferenceRoute: typeof ReferenceRoute
   RequestsRoute: typeof RequestsRoute
   LoginLazyRoute: typeof LoginLazyRoute
   OperationsLazyRoute: typeof OperationsLazyRoute
-  ReferenceLazyRoute: typeof ReferenceLazyRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -88,7 +88,7 @@ declare module '@tanstack/react-router' {
       id: '/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexLazyRouteImport
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -109,7 +109,7 @@ declare module '@tanstack/react-router' {
       id: '/reference'
       path: '/reference'
       fullPath: '/reference'
-      preLoaderRoute: typeof ReferenceLazyRouteImport
+      preLoaderRoute: typeof ReferenceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/requests': {
@@ -123,11 +123,11 @@ declare module '@tanstack/react-router' {
 }
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexLazyRoute: IndexLazyRoute,
+  IndexRoute: IndexRoute,
+  ReferenceRoute: ReferenceRoute,
   RequestsRoute: RequestsRoute,
   LoginLazyRoute: LoginLazyRoute,
   OperationsLazyRoute: OperationsLazyRoute,
-  ReferenceLazyRoute: ReferenceLazyRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

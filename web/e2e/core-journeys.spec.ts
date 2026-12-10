@@ -51,6 +51,7 @@ function analyticsCoreFor(url: URL): Record<string, unknown> {
       cache_read_share: 0.4,
       cache_read_coverage: 100,
       cache_read_share_state: "available",
+      upstream_cost: { total_usd: 0.0123, attempts: 2 },
       accounting: {
         total_attempts: pointCount,
         valid_attempts: pointCount,
@@ -149,29 +150,55 @@ test("dashboard renders account capacity, diagnostics, and analysis layers", asy
     // 首次冷启动时 3 个视口 project 并行加载，KPI 渲染可能慢于默认 5s 超时。
     await expect(page.getByText(kpi, { exact: true }).first()).toBeVisible({ timeout: 10_000 })
   }
+  await expect(page.getByTestId("kpi-upstream-cost")).toHaveText("Upstream-reported $0.0123 · 2 attempts")
   await expect(page.getByText("Trends")).toBeVisible()
   await expect(page.getByText("Key Leaderboard")).toBeVisible()
   await expect(page.getByText("sk-live Agent")).toBeVisible()
-  await expect(page.getByText("Activity Heatmap")).toBeVisible()
-  await expect(page.getByText("Attempt Health")).toBeVisible()
-  await expect(page.getByText("Request evidence")).toBeVisible()
-  await expect(page.getByText("Live Capacity")).toBeVisible()
   await expect(page.getByText("Model Mix")).toBeVisible()
   await expect(page.getByText("all-model")).toBeVisible()
-  // 信息层次契约：选样窗口分析 → 24h 性能与健康 → 当前容量与长期活跃。
+  await expect(page.getByText("Activity Heatmap")).toBeVisible()
+  // 信息层次契约：Usage tab 只放跟随时间范围的分析（加固定 30 天热力图），24h 诊断和实时容量在各自 tab。
   const layerTop = async (pattern: RegExp | string) => {
     const box = await page.getByText(pattern, { exact: typeof pattern === "string" }).first().boundingBox()
     return box?.y ?? Number.POSITIVE_INFINITY
   }
-  const analysisTop = await layerTop("Cost")
-  const trendTop = await layerTop("Trends")
-  const liveCapacityTop = await layerTop("Live Capacity")
-  const diagnosticsTop = await layerTop("Performance & health")
-  expect(analysisTop).toBeLessThan(trendTop)
-  expect(trendTop).toBeLessThan(diagnosticsTop)
-  expect(diagnosticsTop).toBeLessThan(liveCapacityTop)
-  expect(liveCapacityTop).toBeLessThan(await layerTop("Activity Heatmap"))
+  expect(await layerTop("Cost")).toBeLessThan(await layerTop("Trends"))
+  expect(await layerTop("Trends")).toBeLessThan(await layerTop("Activity Heatmap"))
+  await expect(page.getByText("Attempt Health")).toHaveCount(0)
+  await expect(page.getByText("Live Capacity")).toHaveCount(0)
+
+  await page.getByRole("tab", { name: /Health/ }).click()
+  await expect(page).toHaveURL(/[?&]tab=health/)
+  await expect(page.getByRole("tab", { name: /Health/ })).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByText("Attempt Health")).toBeVisible()
+  await expect(page.getByText("Request evidence")).toBeVisible()
   expect(await layerTop("Attempt performance")).toBeLessThan(await layerTop("Attempt Health"))
+  // Range and granularity only drive the Usage tab.
+  await expect(page.getByRole("button", { name: "30 days" })).toHaveCount(0)
+  await expect(page.getByText("Trends")).toHaveCount(0)
+
+  await page.getByRole("tab", { name: /Capacity/ }).click()
+  await expect(page).toHaveURL(/[?&]tab=capacity/)
+  await expect(page.getByText("Live Capacity")).toBeVisible()
+  await expect(page.getByText("Attempt Health")).toHaveCount(0)
+
+  await page.getByRole("tab", { name: /Usage/ }).click()
+  await expect(page).not.toHaveURL(/tab=/)
+  await expect(page.getByText("Trends")).toBeVisible()
+  // Live Capacity stays mounted but hidden so in-flight quota refreshes keep their state.
+  await expect(page.getByRole("heading", { name: /^Live Capacity/ })).toBeHidden()
+
+  // Keyboard: arrows move focus and selection together; Back returns to the previous tab.
+  await page.getByRole("tab", { name: /Usage/ }).press("ArrowRight")
+  await expect(page.getByRole("tab", { name: /Health/ })).toBeFocused()
+  await expect(page).toHaveURL(/[?&]tab=health/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/tab=/)
+
+  // Unknown tab values fall back to Usage.
+  await page.goto("/?tab=bogus")
+  await expect(page.getByRole("tab", { name: /Usage/ })).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByText("Trends")).toBeVisible()
   await expect(page.getByText("Needs attention", { exact: true })).toHaveCount(0)
   await expect(page.getByText("All providers metrics complete")).toHaveCount(0)
 })
@@ -225,6 +252,8 @@ test("provider filter scopes the analytics request and manual sync reports compl
   await expect(page.getByText("claude-model")).toBeVisible()
   await expect(page.getByText("claude metrics complete")).toHaveCount(0)
 
+  // The provider filter is shared by every tab.
+  await page.getByRole("tab", { name: /Health/ }).click()
   await page.getByRole("link", { name: "View all attempts" }).click()
   await expect(page).toHaveURL(/\/requests\?/)
   const requestsURL = new URL(page.url())

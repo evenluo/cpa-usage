@@ -1,4 +1,14 @@
-import type { MetricsPayload } from "@/types/api"
+import type { IngestionStatusPayload, StatusPayload } from "@/types/api"
+
+/** Ingestion counters plus the poller lifecycle, both read from /status. */
+export type IngestionView = IngestionStatusPayload & {
+  poller_running?: boolean
+  poller_sync_running?: boolean
+}
+
+export function ingestionView(status: StatusPayload): IngestionView {
+  return { ...status.ingestion, poller_running: status.running, poller_sync_running: status.sync_running }
+}
 
 export interface IngestionObservations {
   backlog: { label: string; detail: string }
@@ -11,7 +21,7 @@ function countLabel(value: number | undefined): string {
   return value === undefined ? "—" : value.toLocaleString()
 }
 
-function processedVolumeDetail(metrics: MetricsPayload): string {
+function processedVolumeDetail(metrics: IngestionView): string {
   if (metrics.redis_events_processed_total === undefined) {
     return "No volume yet"
   }
@@ -22,7 +32,7 @@ function processedVolumeDetail(metrics: MetricsPayload): string {
   return `${events} events in ${metrics.redis_events_processed_batches_total.toLocaleString()} batches`
 }
 
-export function deriveIngestionObservations(metrics: MetricsPayload): IngestionObservations {
+export function deriveIngestionObservations(metrics: IngestionView): IngestionObservations {
   const dbUnavailable = metrics.db_unavailable === true
   const rate = metrics.redis_events_processing_rate_per_minute
 

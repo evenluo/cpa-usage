@@ -26,17 +26,6 @@ type usageEventsResponse struct {
 	TotalPages int                 `json:"total_pages"`
 }
 
-type usageSourceFilterOption struct {
-	Value       string `json:"value"`
-	Label       string `json:"label"`
-	DisplayName string `json:"displayName"`
-}
-
-type usageEventFilterOptionsResponse struct {
-	Models  []string                  `json:"models"`
-	Sources []usageSourceFilterOption `json:"sources"`
-}
-
 type usageEventPayload struct {
 	ID              uint                     `json:"id,omitempty"`
 	Timestamp       string                   `json:"timestamp"`
@@ -84,16 +73,28 @@ var usageEventsCSVHeader = []string{
 	"canonical_cache_write_tokens",
 	"canonical_unclassified_tokens",
 	"canonical_total_tokens",
+	"response_model",
+	"effective_service_tier",
+	"upstream_service_tier",
+	"cache_write_5m_tokens",
+	"cache_write_1h_tokens",
+	"upstream_cost_usd",
+	"upstream_cost_is_byok",
+	"upstream_inference_cost_usd",
 }
 
 type usageAttemptFactsPayload struct {
-	Generate            *bool                         `json:"generate"`
-	Stream              *bool                         `json:"stream"`
-	RequestServiceTier  *string                       `json:"request_service_tier"`
-	ResponseServiceTier *string                       `json:"response_service_tier"`
-	OutputTPS           *float64                      `json:"output_tps"`
-	EndToEndOutputTPS   *float64                      `json:"end_to_end_output_tps"`
-	Accounting          usageAttemptAccountingPayload `json:"accounting"`
+	Generate             *bool                            `json:"generate"`
+	Stream               *bool                            `json:"stream"`
+	RequestServiceTier   *string                          `json:"request_service_tier"`
+	ResponseServiceTier  *string                          `json:"response_service_tier"`
+	EffectiveServiceTier *string                          `json:"effective_service_tier"`
+	UpstreamServiceTier  *string                          `json:"upstream_service_tier"`
+	ResponseModel        *string                          `json:"response_model"`
+	UpstreamCost         *usageAttemptUpstreamCostPayload `json:"upstream_cost"`
+	OutputTPS            *float64                         `json:"output_tps"`
+	EndToEndOutputTPS    *float64                         `json:"end_to_end_output_tps"`
+	Accounting           usageAttemptAccountingPayload    `json:"accounting"`
 }
 
 type usageAttemptAccountingPayload struct {
@@ -106,10 +107,18 @@ type usageAttemptAccountingPayload struct {
 }
 
 type usageAttemptInputPayload struct {
-	TotalTokens      *int64 `json:"total_tokens"`
-	UncachedTokens   *int64 `json:"uncached_tokens"`
-	CacheReadTokens  *int64 `json:"cache_read_tokens"`
-	CacheWriteTokens *int64 `json:"cache_write_tokens"`
+	TotalTokens        *int64 `json:"total_tokens"`
+	UncachedTokens     *int64 `json:"uncached_tokens"`
+	CacheReadTokens    *int64 `json:"cache_read_tokens"`
+	CacheWriteTokens   *int64 `json:"cache_write_tokens"`
+	CacheWrite5mTokens *int64 `json:"cache_write_5m_tokens"`
+	CacheWrite1hTokens *int64 `json:"cache_write_1h_tokens"`
+}
+
+type usageAttemptUpstreamCostPayload struct {
+	CostUSD                  *float64 `json:"cost_usd"`
+	IsBYOK                   *bool    `json:"is_byok"`
+	UpstreamInferenceCostUSD *float64 `json:"upstream_inference_cost_usd"`
 }
 
 type usageAttemptOutputPayload struct {
@@ -124,29 +133,6 @@ func registerUsageEventsRoute(
 	usageIdentityProvider UsageIdentityProvider,
 	keyAliasProvider service.KeyAliasProvider,
 ) {
-	router.GET("/usage/events/filters/models", func(c *gin.Context) {
-		filter, err := parseUsageTimeFilterQuery(c.Request, time.Now().UTC())
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		models, err := loadUsageEventModelFilterOptions(c, usageProvider, filter.repositoryScope())
-		if err != nil {
-			writeInternalError(c, "list usage event model filter options failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"models": models})
-	})
-
-	router.GET("/usage/events/filters/sources", func(c *gin.Context) {
-		sources, err := loadUsageEventSourceFilterOptions(c, usageIdentityProvider)
-		if err != nil {
-			writeInternalError(c, "list usage event source filter options failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"sources": sources})
-	})
-
 	router.GET("/usage/events", func(c *gin.Context) {
 		filter, err := parseUsageEventListFilterQuery(c.Request, time.Now().UTC())
 		if err != nil {
@@ -275,6 +261,14 @@ func encodeUsageEventsCSV(events []usageEventPayload) ([]byte, error) {
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWriteTokens),
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.UnclassifiedTokens),
 			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.TotalTokens),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.ResponseModel),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.EffectiveServiceTier),
+			safeUsageEventsCSVOptionalText(event.AttemptFacts.UpstreamServiceTier),
+			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWrite5mTokens),
+			formatUsageEventsCSVInt(event.AttemptFacts.Accounting.Input.CacheWrite1hTokens),
+			formatUsageEventsCSVFloat(upstreamCostField(event.AttemptFacts.UpstreamCost, func(c *usageAttemptUpstreamCostPayload) *float64 { return c.CostUSD })),
+			formatUsageEventsCSVBool(upstreamCostIsBYOK(event.AttemptFacts.UpstreamCost)),
+			formatUsageEventsCSVFloat(upstreamCostField(event.AttemptFacts.UpstreamCost, func(c *usageAttemptUpstreamCostPayload) *float64 { return c.UpstreamInferenceCostUSD })),
 		}); err != nil {
 			return nil, err
 		}
@@ -305,6 +299,34 @@ func formatUsageEventsCSVFloat(value *float64) string {
 		return ""
 	}
 	return strconv.FormatFloat(*value, 'f', -1, 64)
+}
+
+func formatUsageEventsCSVBool(value *bool) string {
+	if value == nil {
+		return ""
+	}
+	return strconv.FormatBool(*value)
+}
+
+func safeUsageEventsCSVOptionalText(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return safeUsageEventsCSVText(*value)
+}
+
+func upstreamCostField(cost *usageAttemptUpstreamCostPayload, field func(*usageAttemptUpstreamCostPayload) *float64) *float64 {
+	if cost == nil {
+		return nil
+	}
+	return field(cost)
+}
+
+func upstreamCostIsBYOK(cost *usageAttemptUpstreamCostPayload) *bool {
+	if cost == nil {
+		return nil
+	}
+	return cost.IsBYOK
 }
 
 func safeUsageEventsCSVText(value string) string {
@@ -414,22 +436,36 @@ func buildUsageEventsCSVPayload(rows []repodto.UsageEventRecord, resolver usageI
 }
 
 func mapUsageAttemptFactsPayload(facts repodto.UsageAttemptFacts) usageAttemptFactsPayload {
+	var upstreamCost *usageAttemptUpstreamCostPayload
+	if facts.UpstreamCost != nil {
+		upstreamCost = &usageAttemptUpstreamCostPayload{
+			CostUSD:                  facts.UpstreamCost.CostUSD,
+			IsBYOK:                   facts.UpstreamCost.IsBYOK,
+			UpstreamInferenceCostUSD: facts.UpstreamCost.UpstreamInferenceCostUSD,
+		}
+	}
 	return usageAttemptFactsPayload{
-		Generate:            facts.Generate,
-		Stream:              facts.Stream,
-		RequestServiceTier:  facts.RequestServiceTier,
-		ResponseServiceTier: facts.ResponseServiceTier,
-		OutputTPS:           facts.OutputTPS,
-		EndToEndOutputTPS:   facts.EndToEndOutputTPS,
+		Generate:             facts.Generate,
+		Stream:               facts.Stream,
+		RequestServiceTier:   facts.RequestServiceTier,
+		ResponseServiceTier:  facts.ResponseServiceTier,
+		EffectiveServiceTier: facts.EffectiveServiceTier,
+		UpstreamServiceTier:  facts.UpstreamServiceTier,
+		ResponseModel:        facts.ResponseModel,
+		UpstreamCost:         upstreamCost,
+		OutputTPS:            facts.OutputTPS,
+		EndToEndOutputTPS:    facts.EndToEndOutputTPS,
 		Accounting: usageAttemptAccountingPayload{
 			State:       facts.Accounting.State,
 			Quality:     facts.Accounting.Quality,
 			TotalTokens: facts.Accounting.TotalTokens,
 			Input: usageAttemptInputPayload{
-				TotalTokens:      facts.Accounting.Input.TotalTokens,
-				UncachedTokens:   facts.Accounting.Input.UncachedTokens,
-				CacheReadTokens:  facts.Accounting.Input.CacheReadTokens,
-				CacheWriteTokens: facts.Accounting.Input.CacheWriteTokens,
+				TotalTokens:        facts.Accounting.Input.TotalTokens,
+				UncachedTokens:     facts.Accounting.Input.UncachedTokens,
+				CacheReadTokens:    facts.Accounting.Input.CacheReadTokens,
+				CacheWriteTokens:   facts.Accounting.Input.CacheWriteTokens,
+				CacheWrite5mTokens: facts.Accounting.Input.CacheWrite5mTokens,
+				CacheWrite1hTokens: facts.Accounting.Input.CacheWrite1hTokens,
 			},
 			Output: usageAttemptOutputPayload{
 				TotalTokens:        facts.Accounting.Output.TotalTokens,
@@ -473,64 +509,5 @@ func usageEventPublicSource(row repodto.UsageEventRecord, identity resolvedUsage
 		return strings.TrimSpace(row.Source), isDelete
 	default:
 		return strings.TrimSpace(row.Provider), isDelete
-	}
-}
-
-func loadUsageEventModelFilterOptions(c *gin.Context, usageProvider UsageProvider, scope repodto.UsageTimeScope) ([]string, error) {
-	if usageProvider == nil {
-		return []string{}, nil
-	}
-	options, err := usageProvider.ListUsageEventFilterOptions(c.Request.Context(), scope)
-	if err != nil {
-		return nil, err
-	}
-	return options.Models, nil
-}
-
-func loadUsageEventSourceFilterOptions(c *gin.Context, usageIdentityProvider UsageIdentityProvider) ([]usageSourceFilterOption, error) {
-	identities, err := loadUsageResolutionData(c, usageIdentityProvider)
-	if err != nil {
-		return nil, err
-	}
-	return buildUsageSourceFilterOptions(identities), nil
-}
-
-// Source 筛选项从活跃身份生成，避免把 usage_events.source 当成可选项暴露给页面。
-func buildUsageSourceFilterOptions(identities []entities.UsageIdentity) []usageSourceFilterOption {
-	if len(identities) == 0 {
-		return []usageSourceFilterOption{}
-	}
-	options := make([]usageSourceFilterOption, 0, len(identities))
-	seen := make(map[string]struct{}, len(identities))
-	for _, identity := range identities {
-		// Source 下拉只展示活跃且有流量的身份，避免已删除身份继续出现在筛选项里。
-		if identity.IsDeleted || identity.TotalRequests == 0 {
-			continue
-		}
-		option, ok := usageSourceFilterOptionFromIdentity(identity)
-		if !ok {
-			continue
-		}
-		if _, exists := seen[option.Value]; exists {
-			continue
-		}
-		seen[option.Value] = struct{}{}
-		options = append(options, option)
-	}
-	return options
-}
-
-func usageSourceFilterOptionFromIdentity(identity entities.UsageIdentity) (usageSourceFilterOption, bool) {
-	switch identity.AuthType {
-	case entities.UsageIdentityAuthTypeAuthFile, entities.UsageIdentityAuthTypeAIProvider:
-		value := strings.TrimSpace(identity.Identity)
-		if value == "" {
-			return usageSourceFilterOption{}, false
-		}
-		label := strings.TrimSpace(identity.Name)
-		displayName := identity.DisplayName()
-		return usageSourceFilterOption{Value: value, Label: label, DisplayName: displayName}, true
-	default:
-		return usageSourceFilterOption{}, false
 	}
 }

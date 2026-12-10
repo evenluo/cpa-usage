@@ -123,7 +123,6 @@ echo "OK authenticated session"
 
 require_timed_json "analytics core" "/api/v1/analytics/core?range=7d&granularity=day" '"summary":'
 require_timed_json "activity heatmap" "/api/v1/analytics/heatmap?range=30d&granularity=day" '"heatmap":'
-require_timed_json "legacy analytics summary" "/api/v1/analytics/summary?range=7d&granularity=day" '"heatmap":'
 require_timed_json "request health" "/api/v1/usage/request-health?range=24h" '"service_health":'
 require_timed_json "request evidence events" "/api/v1/usage/events?range=24h&page_size=10" '"events":'
 require_timed_json "status" "/api/v1/status" '"timezone"'

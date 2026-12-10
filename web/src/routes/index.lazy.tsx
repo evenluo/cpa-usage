@@ -1,23 +1,43 @@
-import { createLazyFileRoute } from "@tanstack/react-router"
+import { useState } from "react"
+import { createLazyFileRoute, useNavigate } from "@tanstack/react-router"
+import { Activity, BarChart3, Gauge } from "lucide-react"
+import { TabBar, type TabBarItem } from "@/components/ui/tab-bar"
 import { KpiCard } from "@/components/intelligence/kpi-card"
 import { DashboardActivity, DashboardCharts } from "@/components/intelligence/dashboard-charts"
 import { DashboardControls } from "@/components/intelligence/dashboard-controls"
-import { DashboardAttention } from "@/components/intelligence/dashboard-attention"
+import { DashboardAttention, DashboardInsights } from "@/components/intelligence/dashboard-attention"
 import { DashboardCoreEmptyState } from "@/components/intelligence/dashboard-core-empty-state"
 import { LiveCapacityCard } from "@/components/intelligence/live-capacity-card"
 import { CanonicalTokenComposition } from "@/components/intelligence/canonical-token-composition"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatCost, formatCompact, formatPercent } from "@/lib/format"
-import { getCanonicalCoverageLabel } from "@/features/usage-intelligence/view-model"
+import { getCanonicalCoverageLabel, TIME_RANGES } from "@/features/usage-intelligence/view-model"
 import { useUsageDashboard } from "@/features/usage-intelligence/use-usage-dashboard"
+import { resolveDashboardTab, type DashboardTab } from "@/features/usage-intelligence/dashboard-tabs"
 
 export const Route = createLazyFileRoute("/")({
   component: DashboardPage,
 })
 
+const TAB_ITEMS: TabBarItem<DashboardTab>[] = [
+  { value: "usage", label: "Usage", icon: BarChart3 },
+  { value: "health", label: "Health", hint: "Last 24h", icon: Activity },
+  { value: "capacity", label: "Capacity", hint: "Live", icon: Gauge },
+]
+
 function DashboardPage() {
-  const dashboard = useUsageDashboard()
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: "/" })
+  const activeTab = resolveDashboardTab(search.tab)
+  const selectTab = (tab: DashboardTab) => {
+    void navigate({ search: tab === "usage" ? {} : { tab } })
+  }
+  const dashboard = useUsageDashboard(activeTab)
+  // Live Capacity stays mounted (hidden) after its first visit so in-flight quota
+  // refresh tasks keep polling and keep their results while another tab is open.
+  const [capacityVisited, setCapacityVisited] = useState(activeTab === "capacity")
+  if (activeTab === "capacity" && !capacityVisited) setCapacityVisited(true)
   const { summary } = dashboard.coreAnalyticsData ?? {}
   const { surfaces, viewModel, loadPlan } = dashboard
   const { providerOptions, leaderboardSortLabel, cacheReadShareCaption, cacheReadShareValue, kpiData } = viewModel
@@ -33,7 +53,20 @@ function DashboardPage() {
         provider={dashboard.provider}
         onSelectProvider={dashboard.setProvider}
         providerOptions={providerOptions}
+        headerAction={<TabBar label="Dashboard sections" idPrefix="dashboard" items={TAB_ITEMS} active={activeTab} onSelect={selectTab} />}
+        showTimeControls={activeTab === "usage"}
       />
+
+      <DashboardInsights
+        surfaces={surfaces}
+        onRetryCore={dashboard.retryCore}
+        showError={activeTab !== "usage"}
+        rangeLabel={activeTab === "usage" ? undefined : TIME_RANGES.find((item) => item.value === dashboard.range)?.label}
+      />
+
+      <div id="dashboard-panel" role="tabpanel" aria-labelledby={`dashboard-tab-${activeTab}`} className="space-y-6">
+      {activeTab === "usage" ? (
+      <>
 
       {/* Layer 1 — Trends & distribution over the selected analysis window */}
       {surfaces.core.status === "error" ? (
@@ -65,6 +98,17 @@ function DashboardPage() {
           sparkline={kpiData?.cost}
           isLoading={surfaces.kpis.status === "loading"}
           tone="terracotta"
+          details={
+            summary?.upstream_cost?.attempts ? (
+              <p
+                className="mt-1 text-xs text-muted-foreground"
+                title="Amount the upstream reported charging, summed over attempts that reported it. For BYOK routes this is the router fee only; the provider bills its own charge separately and it is not included. Cost above is the local rate-card estimate."
+                data-testid="kpi-upstream-cost"
+              >
+                Upstream-reported {formatCost(summary.upstream_cost.total_usd)} · {summary.upstream_cost.attempts.toLocaleString("en")} attempts
+              </p>
+            ) : undefined
+          }
         />
         <KpiCard
           label="Tokens"
@@ -120,8 +164,12 @@ function DashboardPage() {
         modelMixCostStateLabel={viewModel.modelMixCostStateLabel}
         onRetryCore={dashboard.retryCore}
       />
+      <DashboardActivity surfaces={surfaces} onRetryHeatmap={dashboard.retryHeatmap} />
+      </>
+      ) : null}
 
       {/* Performance and health — fixed 24h diagnostic window */}
+      {activeTab === "health" ? (
       <DashboardAttention
         surfaces={surfaces}
         requestEvidenceProvider={loadPlan.fixedWindow.requestEvidence.provider}
@@ -147,7 +195,6 @@ function DashboardPage() {
         attemptPerformanceData={dashboard.attemptPerformanceData}
         isAttemptPerformanceLoading={dashboard.isAttemptPerformanceLoading}
         attemptPerformanceError={dashboard.attemptPerformanceError}
-        onRetryCore={dashboard.retryCore}
         onRetryRequestHealth={dashboard.retryRequestHealth}
         onRetryRequestEvidence={dashboard.retryRequestEvidence}
         onRetryFailureDistribution={dashboard.retryFailureDistribution}
@@ -155,9 +202,15 @@ function DashboardPage() {
         onRetryModelMappingDetails={dashboard.retryModelMappingDetails}
         onRetryAttemptPerformance={dashboard.retryAttemptPerformance}
       />
-      {/* Supporting operational views keep their own time scopes. */}
-      <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} />
-      <DashboardActivity surfaces={surfaces} onRetryHeatmap={dashboard.retryHeatmap} />
+      ) : null}
+
+      {/* Live quota and concurrency keep their own refresh cadence. */}
+      {capacityVisited ? (
+        <div hidden={activeTab !== "capacity"}>
+          <LiveCapacityCard provider={loadPlan.fixedWindow.liveCapacity.provider} />
+        </div>
+      ) : null}
+      </div>
     </div>
   )
 }

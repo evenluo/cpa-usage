@@ -502,3 +502,29 @@ func stringContains(s, sub string) bool {
 	}
 	return false
 }
+
+type ingestionStatusStub struct{ status IngestionStatus }
+
+func (s ingestionStatusStub) IngestionStatus(context.Context) IngestionStatus { return s.status }
+
+func TestStatusIncludesIngestionWhenProvided(t *testing.T) {
+	pending := int64(4)
+	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{
+		Ingestion: ingestionStatusStub{status: IngestionStatus{UsageSubscriptionState: "subscribed", ErrorsSubscriptionState: "connecting", InboxPending: &pending}},
+	})
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/status", nil))
+	body := resp.Body.String()
+	if resp.Code != http.StatusOK || !contains(body, `"usage_subscription_state":"subscribed"`) || !contains(body, `"errors_subscription_state":"connecting"`) || !contains(body, `"redis_inbox_pending":4`) {
+		t.Fatalf("unexpected status response: %d %s", resp.Code, body)
+	}
+}
+
+func TestMetricsRouteIsGone(t *testing.T) {
+	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{})
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("expected /metrics to be removed, got %d", resp.Code)
+	}
+}

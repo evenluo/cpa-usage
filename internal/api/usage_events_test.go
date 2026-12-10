@@ -252,12 +252,9 @@ func BenchmarkUsageEventsExportHandlerAtLimit(b *testing.B) {
 type usageEventsStub struct {
 	events                []dto.UsageEventRecord
 	eventsPage            *dto.UsageEventsPageRecord
-	eventFilterOptions    *dto.UsageEventFilterOptionsRecord
 	err                   error
 	lastFilter            dto.UsageEventListFilter
-	lastOptionsFilter     dto.UsageTimeScope
 	filterCalls           int
-	filterOptionCalls     int
 	failureRecord         *dto.UsageFailureDistributionRecord
 	lastFailureFilter     dto.UsageDiagnosticFilter
 	failureCalls          int
@@ -267,10 +264,6 @@ type usageEventsStub struct {
 	performanceRecord     *dto.UsageAttemptPerformanceRecord
 	lastPerformanceFilter dto.UsageDiagnosticFilter
 	performanceCalls      int
-}
-
-func (s *usageEventsStub) GetUsageOverview(context.Context, dto.UsageOverviewFilter) (*dto.UsageOverviewRecord, error) {
-	return nil, nil
 }
 
 func (s *usageEventsStub) GetRequestHealth(context.Context, dto.UsageOverviewFilter) (*dto.UsageOverviewHealthRecord, error) {
@@ -319,19 +312,6 @@ func (s *usageEventsStub) GetUsageAttemptPerformance(_ context.Context, filter d
 
 func (s *usageEventsStub) ListUsagePerformanceProviders(context.Context, dto.UsageTimeScope) (*dto.UsagePerformanceProviderOptionsRecord, error) {
 	return &dto.UsagePerformanceProviderOptionsRecord{}, s.err
-}
-
-func (s *usageEventsStub) ListUsageEventFilterOptions(_ context.Context, filter dto.UsageTimeScope) (*dto.UsageEventFilterOptionsRecord, error) {
-	s.lastOptionsFilter = filter
-	s.filterOptionCalls++
-	if s.eventFilterOptions != nil {
-		return s.eventFilterOptions, s.err
-	}
-	return &dto.UsageEventFilterOptionsRecord{}, s.err
-}
-
-func (s *usageEventsStub) GetUsageAnalysis(context.Context, dto.UsageTimeScope) ([]dto.UsageAnalysisAPIStatRecord, []dto.UsageAnalysisModelStatRecord, error) {
-	return nil, nil, s.err
 }
 
 func TestUsageEventsReturnsFilteredRows(t *testing.T) {
@@ -416,7 +396,7 @@ func TestUsageEventsReturnsFilteredRows(t *testing.T) {
 		`"attempt_facts":{`, `"generate":true`, `"stream":false`, `"request_service_tier":"priority"`, `"response_service_tier":"default"`,
 		`"accounting":{"state":"valid"`, `"quality":"complete"`,
 		`"total_tokens":14`,
-		`"input":{"total_tokens":10,"uncached_tokens":6,"cache_read_tokens":0,"cache_write_tokens":4}`,
+		`"input":{"total_tokens":10,"uncached_tokens":6,"cache_read_tokens":0,"cache_write_tokens":4,"cache_write_5m_tokens":null,"cache_write_1h_tokens":null}`,
 		`"output":{"total_tokens":4,"non_reasoning_tokens":2,"reasoning_tokens":2}`, `"unclassified_tokens":0`,
 	} {
 		if !contains(body, fact) {
@@ -489,7 +469,7 @@ func TestUsageEventsReturnsUnavailableOutputTPSAsNull(t *testing.T) {
 	if !contains(body, `"ttft_ms":null`) || strings.Count(body, `"output_tps":null`) != 1 || strings.Count(body, `"end_to_end_output_tps":null`) != 1 {
 		t.Fatalf("expected missing TTFT and Output TPS to remain null: %s", body)
 	}
-	if !contains(body, `"attempt_facts":{"generate":null,"stream":null,"request_service_tier":null,"response_service_tier":null,"output_tps":null,"end_to_end_output_tps":null,"accounting":{"state":"absent"`) ||
+	if !contains(body, `"attempt_facts":{"generate":null,"stream":null,"request_service_tier":null,"response_service_tier":null,"effective_service_tier":null,"upstream_service_tier":null,"response_model":null,"upstream_cost":null,"output_tps":null,"end_to_end_output_tps":null,"accounting":{"state":"absent"`) ||
 		!contains(body, `"quality":null`) || !contains(body, `"unclassified_tokens":null`) {
 		t.Fatalf("expected absent attempt facts to remain explicit nulls: %s", body)
 	}
@@ -833,62 +813,5 @@ func TestUsageEventsDoesNotReturnFilterOptions(t *testing.T) {
 	body := resp.Body.String()
 	if contains(body, `"models":`) || contains(body, `"sources":`) {
 		t.Fatalf("expected events response to omit filter options, got %s", body)
-	}
-}
-
-func TestUsageEventModelFilterOptionsReturnsStableModels(t *testing.T) {
-	provider := &usageEventsStub{eventFilterOptions: &dto.UsageEventFilterOptionsRecord{
-		Models: []string{"claude-sonnet", "gpt-5"},
-	}}
-	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/events/filters/models?range=24h&provider=OpenAI&model=ignored&source=ignored&result=failed&page=3&page_size=20", nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	if resp.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", resp.Code)
-	}
-	if provider.filterOptionCalls != 1 || provider.filterCalls != 0 {
-		t.Fatalf("expected model filter options endpoint only, events=%d filterOptions=%d", provider.filterCalls, provider.filterOptionCalls)
-	}
-	if provider.lastOptionsFilter.StartTime == nil || provider.lastOptionsFilter.EndTime == nil || provider.lastOptionsFilter.Provider != "OpenAI" {
-		t.Fatalf("expected model filters endpoint to preserve the selected time scope, got %+v", provider.lastOptionsFilter)
-	}
-	body := resp.Body.String()
-	if body != `{"models":["claude-sonnet","gpt-5"]}` {
-		t.Fatalf("expected stable model filter options, got %s", body)
-	}
-}
-
-func TestUsageEventSourceFilterOptionsReturnsIdentitySources(t *testing.T) {
-	provider := &usageEventsStub{}
-	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: usageIdentitiesStub{items: []entities.UsageIdentity{{ID: 1, Name: "Claude Main", AuthType: entities.UsageIdentityAuthTypeAIProvider, AuthTypeName: "apikey", Identity: "authidx-source-a", Type: "openai", Provider: "Provider A", TotalRequests: 3}, {ID: 2, Name: "Provider A", AuthType: entities.UsageIdentityAuthTypeAIProvider, AuthTypeName: "apikey", Identity: "authidx-source-b", Type: "openai", Provider: "Provider A"}, {ID: 3, Name: "Auth User", AuthType: entities.UsageIdentityAuthTypeAuthFile, AuthTypeName: "oauth", Identity: "auth-1", Type: "claude", Provider: "Claude", TotalRequests: 2}, {ID: 4, Name: "Zero Request User", AuthType: entities.UsageIdentityAuthTypeAuthFile, AuthTypeName: "oauth", Identity: "auth-zero", Type: "claude", Provider: "Claude"}, {ID: 5, Name: "Zero Provider", AuthType: entities.UsageIdentityAuthTypeAIProvider, AuthTypeName: "apikey", Identity: "authidx-source-zero", Type: "openai", Provider: "Zero Provider"}, {ID: 6, Name: "Deleted Source", AuthType: entities.UsageIdentityAuthTypeAIProvider, AuthTypeName: "apikey", Identity: "authidx-deleted", Type: "openai", Provider: "Deleted Provider", TotalRequests: 5, IsDeleted: true}}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/events/filters/sources?range=24h&model=ignored&source=ignored&result=failed&page=3&page_size=20", nil)
-	resp := httptest.NewRecorder()
-
-	router.ServeHTTP(resp, req)
-
-	if resp.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", resp.Code)
-	}
-	if provider.filterOptionCalls != 0 || provider.filterCalls != 0 {
-		t.Fatalf("expected source filter options endpoint to use identities only, events=%d filterOptions=%d", provider.filterCalls, provider.filterOptionCalls)
-	}
-	body := resp.Body.String()
-	if !contains(body, `"sources":[`) || !contains(body, `"value":"authidx-source-a"`) || !contains(body, `"label":"Claude Main"`) || !contains(body, `"displayName":"Claude Main"`) || !contains(body, `"value":"auth-1"`) || !contains(body, `"label":"Auth User"`) {
-		t.Fatalf("expected stable identity source filter options with display names, got %s", body)
-	}
-	if contains(body, `"models"`) {
-		t.Fatalf("expected source filter options endpoint not to return models, got %s", body)
-	}
-	if contains(body, `"value":"auth:auth-1"`) || contains(body, `"value":"provider:Provider A"`) || contains(body, `"value":"provider:1"`) || contains(body, `"value":"provider:2"`) {
-		t.Fatalf("expected source filter values without prefixes, got %s", body)
-	}
-	if contains(body, `Zero Request User`) || contains(body, `Zero Provider`) || contains(body, `auth-zero`) || contains(body, `authidx-source-zero`) {
-		t.Fatalf("expected zero-request source filter options to be omitted, got %s", body)
-	}
-	if contains(body, `Deleted Source`) || contains(body, `Deleted Provider`) || contains(body, `authidx-deleted`) {
-		t.Fatalf("expected deleted source filter options to be omitted, got %s", body)
 	}
 }

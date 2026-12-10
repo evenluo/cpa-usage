@@ -4,8 +4,8 @@ import "testing"
 
 func TestAllIncludesCoreModels(t *testing.T) {
 	items := All()
-	if len(items) != 8 {
-		t.Fatalf("expected 8 core models including quota observations and rollup read models, got %d", len(items))
+	if len(items) != 9 {
+		t.Fatalf("expected 9 core models including quota observations, rollup read models and the CPA instance binding, got %d", len(items))
 	}
 	if _, ok := items[0].(*UsageEvent); !ok {
 		t.Fatalf("expected UsageEvent to be first registered model, got %T", items[0])
@@ -24,5 +24,8 @@ func TestAllIncludesCoreModels(t *testing.T) {
 	}
 	if _, ok := items[7].(*UsageRollupHourly); !ok {
 		t.Fatalf("expected UsageRollupHourly to be registered, got %T", items[7])
+	}
+	if _, ok := items[8].(*CPAInstanceBinding); !ok {
+		t.Fatalf("expected CPAInstanceBinding to be registered, got %T", items[8])
 	}
 }

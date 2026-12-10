@@ -135,8 +135,8 @@ func TestBuildAnalyticsCoreWithFilterUsesRollupsForSummaryAndTrend(t *testing.T)
 			t.Fatalf("trend point %d mismatch\nrollup=%+v\nraw=%+v", i, core.Trend[i], rawTrend[i])
 		}
 	}
-	if len(core.Heatmap.Rows) != 0 || core.Comparison.HasPreviousPeriod {
-		t.Fatalf("core analytics should not return heatmap or comparison in this slice, got %+v", core)
+	if len(core.Heatmap.Rows) != 0 {
+		t.Fatalf("core analytics should not return a heatmap, got %+v", core)
 	}
 }
 
@@ -313,12 +313,6 @@ func TestBuildAnalyticsSummaryWithFilterMatchesCompatibilityReadModelsWhenRollup
 	if len(summary.APIKeyBreakdown) == 0 || summary.APIKeyBreakdown[0].Label != "Raw Key Alias" {
 		t.Fatalf("expected raw API key alias enrichment, got %+v", summary.APIKeyBreakdown)
 	}
-	if !summary.Comparison.HasPreviousPeriod || summary.PreviousRangeStart == nil || !summary.PreviousRangeStart.Equal(previousStart) {
-		t.Fatalf("expected previous-period comparison metadata, got start=%v comparison=%+v", summary.PreviousRangeStart, summary.Comparison)
-	}
-	if summary.Comparison.TotalCostChangePct != nil || summary.Comparison.TotalTokensChangePct == nil {
-		t.Fatalf("expected incomplete Cost comparison to omit cost delta while keeping token delta, got %+v", summary.Comparison)
-	}
 	if len(summary.Heatmap.Rows) < 30 || summary.Heatmap.MaxTokens != 1_100_000 {
 		t.Fatalf("expected fixed-window Activity Heatmap in compatibility summary, got %+v", summary.Heatmap)
 	}
@@ -397,9 +391,6 @@ func TestBuildAnalyticsSummaryWithFilterUsesRollupAwareReadModelsWhenCovered(t *
 	assertAnalyticsSummaryCompatibilityMatchesCoreAndHeatmap(t, summary, core, heatmap)
 	if summary.Summary.RequestCount != 3 || summary.Summary.TotalTokens != 1_700_100 || summary.Summary.CostStatus != dto.CostStatusPartial {
 		t.Fatalf("expected summary to read selected-window rollups, got %+v", summary.Summary)
-	}
-	if !summary.Comparison.HasPreviousPeriod || summary.Comparison.TotalTokensChangePct == nil || *summary.Comparison.TotalTokensChangePct <= 70 {
-		t.Fatalf("expected previous-period comparison from rollups, got %+v", summary.Comparison)
 	}
 	row := analyticsHeatmapRowByDate(t, summary.Heatmap, "2026-05-11")
 	if row.Cells[9].TotalTokens != 1_100_000 || row.Cells[10].RequestCount != 2 {
@@ -1458,167 +1449,6 @@ func TestBuildAnalyticsSummaryWithFilterReturnsEmptyState(t *testing.T) {
 	}
 	if len(snapshot.Trend) != 0 {
 		t.Fatalf("expected empty trend, got %+v", snapshot.Trend)
-	}
-}
-
-func TestBuildAnalyticsSummaryWithFilterReturnsPreviousPeriodComparison(t *testing.T) {
-	db := openTestDatabase(t)
-	start := time.Date(2026, 5, 8, 0, 0, 0, 0, time.UTC)
-	end := start.Add(7 * 24 * time.Hour).Add(-time.Nanosecond)
-	previousStart := start.Add(-7 * 24 * time.Hour)
-	previousEnd := start.Add(-time.Nanosecond)
-	if _, err := UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
-		Model:                "priced-model",
-		PromptPricePer1M:     1,
-		CompletionPricePer1M: 1,
-		CachePricePer1M:      1,
-	}); err != nil {
-		t.Fatalf("upsert pricing: %v", err)
-	}
-	if _, _, err := insertCanonicalUsageTestEvents(db, []entities.UsageEvent{
-		{EventKey: "previous-success", Provider: "OpenAI", Model: "priced-model", Timestamp: previousStart.Add(24 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000},
-		{EventKey: "previous-failure", Provider: "OpenAI", Model: "priced-model", Timestamp: previousStart.Add(48 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000, Failed: true},
-		{EventKey: "previous-other-provider", Provider: "Anthropic", Model: "priced-model", Timestamp: previousStart.Add(72 * time.Hour), InputTokens: 20_000_000, TotalTokens: 20_000_000},
-		{EventKey: "current-success-1", Provider: "OpenAI", Model: "priced-model", Timestamp: start.Add(24 * time.Hour), InputTokens: 1_500_000, TotalTokens: 1_500_000},
-		{EventKey: "current-success-2", Provider: "OpenAI", Model: "priced-model", Timestamp: start.Add(48 * time.Hour), InputTokens: 1_500_000, TotalTokens: 1_500_000},
-	}); err != nil {
-		t.Fatalf("insert events: %v", err)
-	}
-
-	snapshot, err := BuildAnalyticsSummaryWithFilter(context.Background(), db, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end, Provider: "OpenAI"}, Range: "7d", FixedWindowEnd: &end})
-	if err != nil {
-		t.Fatalf("BuildAnalyticsSummaryWithFilter returned error: %v", err)
-	}
-
-	if snapshot.PreviousRangeStart == nil || !snapshot.PreviousRangeStart.Equal(previousStart) {
-		t.Fatalf("expected previous range start %s, got %v", previousStart, snapshot.PreviousRangeStart)
-	}
-	if snapshot.PreviousRangeEnd == nil || !snapshot.PreviousRangeEnd.Equal(previousEnd) {
-		t.Fatalf("expected previous range end %s, got %v", previousEnd, snapshot.PreviousRangeEnd)
-	}
-	if !snapshot.Comparison.HasPreviousPeriod {
-		t.Fatalf("expected previous period comparison to be available, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.TotalCostChangePct == nil || math.Abs(*snapshot.Comparison.TotalCostChangePct-50) > 0.000000001 {
-		t.Fatalf("expected 50%% cost change, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.TotalTokensChangePct == nil || math.Abs(*snapshot.Comparison.TotalTokensChangePct-50) > 0.000000001 {
-		t.Fatalf("expected 50%% token change, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.RequestCountChangePct == nil || math.Abs(*snapshot.Comparison.RequestCountChangePct) > 0.000000001 {
-		t.Fatalf("expected 0%% request change, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.SuccessRateChangePP == nil || math.Abs(*snapshot.Comparison.SuccessRateChangePP-50) > 0.000000001 {
-		t.Fatalf("expected 50pp success rate change, got %+v", snapshot.Comparison)
-	}
-}
-
-func TestBuildAnalyticsSummaryWithFilterReturnsMissingPreviousPeriodComparison(t *testing.T) {
-	db := openTestDatabase(t)
-	start := time.Date(2026, 5, 8, 0, 0, 0, 0, time.UTC)
-	end := start.Add(7 * 24 * time.Hour).Add(-time.Nanosecond)
-	previousStart := start.Add(-7 * 24 * time.Hour)
-	previousEnd := start.Add(-time.Nanosecond)
-	if _, err := UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
-		Model:            "priced-model",
-		PromptPricePer1M: 1,
-	}); err != nil {
-		t.Fatalf("upsert pricing: %v", err)
-	}
-	if _, _, err := insertCanonicalUsageTestEvents(db, []entities.UsageEvent{{
-		EventKey: "current-only", Provider: "OpenAI", Model: "priced-model", Timestamp: start.Add(24 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000,
-	}}); err != nil {
-		t.Fatalf("insert events: %v", err)
-	}
-
-	snapshot, err := BuildAnalyticsSummaryWithFilter(context.Background(), db, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end, Provider: "OpenAI"}, Range: "7d", FixedWindowEnd: &end})
-	if err != nil {
-		t.Fatalf("BuildAnalyticsSummaryWithFilter returned error: %v", err)
-	}
-
-	if snapshot.PreviousRangeStart == nil || !snapshot.PreviousRangeStart.Equal(previousStart) {
-		t.Fatalf("expected previous range start %s, got %v", previousStart, snapshot.PreviousRangeStart)
-	}
-	if snapshot.PreviousRangeEnd == nil || !snapshot.PreviousRangeEnd.Equal(previousEnd) {
-		t.Fatalf("expected previous range end %s, got %v", previousEnd, snapshot.PreviousRangeEnd)
-	}
-	if snapshot.Comparison.HasPreviousPeriod {
-		t.Fatalf("expected missing previous period, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.TotalCostChangePct != nil || snapshot.Comparison.TotalTokensChangePct != nil || snapshot.Comparison.RequestCountChangePct != nil || snapshot.Comparison.SuccessRateChangePP != nil {
-		t.Fatalf("expected nil comparison deltas for missing previous period, got %+v", snapshot.Comparison)
-	}
-}
-
-func TestBuildAnalyticsSummaryWithFilterIncludesPreviousPeriodStartBoundary(t *testing.T) {
-	db := openTestDatabase(t)
-	start := time.Date(2026, 5, 11, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 5, 12, 23, 59, 59, 999999999, time.UTC)
-	previousStart := time.Date(2026, 5, 9, 0, 0, 0, 0, time.UTC)
-	if _, err := UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
-		Model:            "priced-model",
-		PromptPricePer1M: 1,
-	}); err != nil {
-		t.Fatalf("upsert pricing: %v", err)
-	}
-	if _, _, err := insertCanonicalUsageTestEvents(db, []entities.UsageEvent{
-		{EventKey: "previous-boundary", Provider: "OpenAI", Model: "priced-model", Timestamp: previousStart, InputTokens: 1_000_000, TotalTokens: 1_000_000},
-		{EventKey: "current-boundary", Provider: "OpenAI", Model: "priced-model", Timestamp: start, InputTokens: 1_000_000, TotalTokens: 1_000_000},
-	}); err != nil {
-		t.Fatalf("insert events: %v", err)
-	}
-
-	snapshot, err := BuildAnalyticsSummaryWithFilter(context.Background(), db, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end, Provider: "OpenAI"}, Range: "custom", FixedWindowEnd: &end})
-	if err != nil {
-		t.Fatalf("BuildAnalyticsSummaryWithFilter returned error: %v", err)
-	}
-
-	if snapshot.PreviousRangeStart == nil || !snapshot.PreviousRangeStart.Equal(previousStart) {
-		t.Fatalf("expected previous range start %s, got %v", previousStart, snapshot.PreviousRangeStart)
-	}
-	if !snapshot.Comparison.HasPreviousPeriod {
-		t.Fatalf("expected previous boundary event to count, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.RequestCountChangePct == nil || math.Abs(*snapshot.Comparison.RequestCountChangePct) > 0.000000001 {
-		t.Fatalf("expected boundary comparison to use previous event, got %+v", snapshot.Comparison)
-	}
-}
-
-func TestBuildAnalyticsSummaryWithFilterOmitsCostComparisonWhenPricingIsIncomplete(t *testing.T) {
-	db := openTestDatabase(t)
-	start := time.Date(2026, 5, 8, 0, 0, 0, 0, time.UTC)
-	end := start.Add(7 * 24 * time.Hour).Add(-time.Nanosecond)
-	previousStart := start.Add(-7 * 24 * time.Hour)
-	if _, err := UpsertModelPriceSetting(db, dto.ModelPriceSettingInput{
-		Model:            "priced-model",
-		PromptPricePer1M: 1,
-	}); err != nil {
-		t.Fatalf("upsert pricing: %v", err)
-	}
-	if _, _, err := insertCanonicalUsageTestEvents(db, []entities.UsageEvent{
-		{EventKey: "previous-priced", Provider: "OpenAI", Model: "priced-model", Timestamp: previousStart.Add(24 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000},
-		{EventKey: "current-priced", Provider: "OpenAI", Model: "priced-model", Timestamp: start.Add(24 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000},
-		{EventKey: "current-unpriced", Provider: "OpenAI", Model: "missing-model", Timestamp: start.Add(48 * time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000},
-	}); err != nil {
-		t.Fatalf("insert events: %v", err)
-	}
-
-	snapshot, err := BuildAnalyticsSummaryWithFilter(context.Background(), db, dto.AnalyticsFilter{UsageTimeScope: dto.UsageTimeScope{StartTime: &start, EndTime: &end, Provider: "OpenAI"}, Range: "7d", FixedWindowEnd: &end})
-	if err != nil {
-		t.Fatalf("BuildAnalyticsSummaryWithFilter returned error: %v", err)
-	}
-
-	if !snapshot.Comparison.HasPreviousPeriod {
-		t.Fatalf("expected previous period comparison to be available, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Summary.CostStatus != dto.CostStatusPartial {
-		t.Fatalf("expected current cost to be partial, got %+v", snapshot.Summary)
-	}
-	if snapshot.Comparison.TotalCostChangePct != nil {
-		t.Fatalf("expected nil cost comparison for incomplete pricing, got %+v", snapshot.Comparison)
-	}
-	if snapshot.Comparison.TotalTokensChangePct == nil || math.Abs(*snapshot.Comparison.TotalTokensChangePct-100) > 0.000000001 {
-		t.Fatalf("expected non-cost comparison fields to remain available, got %+v", snapshot.Comparison)
 	}
 }
 

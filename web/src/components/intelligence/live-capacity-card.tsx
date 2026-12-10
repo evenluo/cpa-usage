@@ -47,7 +47,7 @@ import { useFlipReorder } from "@/hooks/useFlipReorder"
 import { useToast } from "@/components/providers/toast-provider"
 import { formatDate, formatRelativeAge } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { AccountModelSupport, ModelCapability, ModelSupportResponse, RegisteredModelSupport } from "@/types/api"
+import type { AccountModelSupport, CredentialErrorObservation, ModelCapability, ModelSupportResponse, RegisteredModelSupport } from "@/types/api"
 import { ProviderBrandIcon } from "./provider-brand-icon"
 
 export function LiveCapacityCard({ provider }: { provider: string }) {
@@ -497,7 +497,7 @@ function LiveCapacityAccountTile({
   const hasTiming = [row.metadataObservedAt, row.observedAt, row.lastRefresh, row.nextRetryAfter, row.activeStart, row.activeUntil,
     row.authRenewal?.access_token_expires_at, row.authRenewal?.next_refresh_after].some(Boolean)
   const hasDetails = capacityEntries.length > 0 || visibleModelSnapshots.length > 0 || hasTiming
-    || Boolean(row.passiveQuota?.activeLimit || row.authRenewal)
+    || Boolean(row.passiveQuota?.activeLimit || row.authRenewal || row.credentialError)
     || row.accountState.kind !== "not_reported" || row.unavailable !== null
   const observationSources: Array<[string, string]> = [
     ...(row.observedAt ? [["Manual probe", row.observedAt] as [string, string]] : []),
@@ -965,6 +965,7 @@ function AccountFacts({ row, credits }: { row: LiveCapacityRow; credits: Capacit
       {renewal.refresh_error?.code ? <FactLine label="Refresh error" value={renewal.refresh_error.code} /> : null}
       {renewal.refresh_error?.http_status ? <p className="text-[10px] tabular-nums text-foreground/70">HTTP {renewal.refresh_error.http_status}</p> : null}
     </> : null}
+    {row.credentialError ? <CredentialErrorFacts event={row.credentialError} /> : null}
     {credits.map(({ metric }, index) => <div key={index} className="space-y-1">
       <FactLine label="Credits available" value={reportedBoolean(metric.credit?.hasCredits)} />
       <FactLine label="Unlimited credits" value={reportedBoolean(metric.credit?.unlimited)} />
@@ -973,6 +974,22 @@ function AccountFacts({ row, credits }: { row: LiveCapacityRow; credits: Capacit
       <FactLine label="Credit limit reached" value={reportedBoolean(metric.credit?.limitReached)} />
     </div>)}
   </section>
+}
+
+function CredentialErrorFacts({ event }: { event: CredentialErrorObservation }) {
+  const quota = event.quota?.exceeded ? event.quota : event.model_state?.quota?.exceeded ? event.model_state.quota : event.quota
+  const retryAfter = event.model_state?.next_retry_after ?? event.next_retry_after
+  return <div role="group" aria-label="Latest CPA error event" className="space-y-1">
+    <p className="text-[10px] text-foreground/70">Latest CPA error event</p>
+    <TimingLine label="Occurred" value={event.occurred_at} />
+    {event.status_code ? <FactLine label="HTTP status" value={String(event.status_code)} /> : null}
+    {event.code ? <FactLine label="Error code" value={event.code} /> : null}
+    {event.model ? <FactLine label="Model" value={event.model} /> : null}
+    {quota ? <FactLine label="Quota exceeded" value={reportedBoolean(quota.exceeded)} /> : null}
+    {quota?.reason ? <FactLine label="Quota reason" value={quota.reason} /> : null}
+    {quota?.next_recover_at ? <TimingLine label="Earliest recovery" value={quota.next_recover_at} /> : null}
+    {retryAfter ? <TimingLine label="Retry eligible" value={retryAfter} /> : null}
+  </div>
 }
 
 function reportedBoolean(value: boolean | null | undefined): string {

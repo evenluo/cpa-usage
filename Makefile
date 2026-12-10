@@ -3,7 +3,7 @@ ENV_FILE ?= .env
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker verify-install render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release dokploy-migrate-cpa-usage-compose
+.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker verify-install render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release
 
 help:
 	@printf '%s\n' \
@@ -88,7 +88,6 @@ verify-frontend:
 benchmark-cpa-data-surface:
 	GOMAXPROCS=1 go test ./internal/service -run '^$$' -bench='^(BenchmarkReplaySafeRedisUsageMessage|BenchmarkRedisUsageInboxBatchEndToEnd)$$' -benchmem -count=3 -benchtime=1x
 	GOMAXPROCS=1 go test ./internal/repository -run '^TestRequestEvidenceQueryPlansAvoidFullScans$$' -bench='^(BenchmarkListUsageEventsHighCardinalityCombinedFilters|BenchmarkInsertUsageEventsAttemptAmplification)$$' -benchmem -count=3 -benchtime=1x
-	GOMAXPROCS=1 go test ./internal/repository/migration -run '^$$' -bench='^BenchmarkAddUsageAttemptFieldsMigrationHighCardinality$$' -benchmem -count=3 -benchtime=1x
 	npm --prefix $(WEB_DIR) run bench:live-capacity
 	npm --prefix $(WEB_DIR) run perf:bundle
 	$(MAKE) ensure-frontend-embed-dir
@@ -117,6 +116,3 @@ test-dokploy-release:
 	scripts/test-dokploy-release.sh
 
 verify-dokploy-release: verify-dokploy-compose test-dokploy-release
-
-dokploy-migrate-cpa-usage-compose:
-	scripts/dokploy-migrate-cpa-usage-compose.sh

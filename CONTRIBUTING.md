@@ -55,4 +55,4 @@ For docs, templates, repository metadata, CI, Docker, or deployment-only changes
 
 Current backend package ownership, frontend module ownership, and documentation SoT boundaries are maintained in `docs/project/layout.md`.
 
-Avoid unrelated behavior changes to CPA queue consumption, SQLite schema semantics, pricing semantics, auth/session behavior, backup behavior, update checks, Docker deployment, and frontend navigation. If a change intentionally affects observable behavior, document the compatibility impact in the pull request.
+Avoid unrelated behavior changes to CPA queue consumption, SQLite schema semantics, pricing semantics, auth/session behavior, Docker deployment, and frontend navigation. If a change intentionally affects observable behavior, document the compatibility impact in the pull request.

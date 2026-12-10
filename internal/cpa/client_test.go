@@ -18,14 +18,14 @@ import (
 
 func TestFetchExternalAPIKeysSendsBearerTokenAndParsesExternalKeys(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementExternalAPIKeysEndpoint {
+		if r.URL.Path != cpaManagementClientAPIKeysEndpoint {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer management-secret" {
 			t.Fatalf("expected management Authorization header, got %q", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"api-keys":["", "   ", "normal-api-key"]}`))
+		_, _ = w.Write([]byte(`["", "   ", "normal-api-key"]`))
 	}))
 	defer server.Close()
 
@@ -37,7 +37,7 @@ func TestFetchExternalAPIKeysSendsBearerTokenAndParsesExternalKeys(t *testing.T)
 	if result.StatusCode != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", result.StatusCode)
 	}
-	if string(result.Body) != `{"api-keys":["", "   ", "normal-api-key"]}` {
+	if string(result.Body) != `["", "   ", "normal-api-key"]` {
 		t.Fatalf("unexpected body: %s", string(result.Body))
 	}
 	if len(result.Payload.ExternalAPIKeys) != 3 || result.Payload.ExternalAPIKeys[2] != "normal-api-key" {
@@ -172,51 +172,15 @@ func TestCallManagementAPIParsesSnakeCaseResponse(t *testing.T) {
 	}
 }
 
-func TestFetchUsageQueueUsesManagementEndpointAndParsesMessages(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementUsageQueueEndpoint {
-			t.Fatalf("unexpected path %q", r.URL.Path)
-		}
-		if got := r.URL.Query().Get("count"); got != "2" {
-			t.Fatalf("expected count=2, got %q", got)
-		}
-		if got := r.Header.Get("Authorization"); got != "Bearer management-secret" {
-			t.Fatalf("expected management Authorization header, got %q", got)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"request_id":"req-1"},{"request_id":"req-2"}]`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
-	result, err := client.FetchUsageQueue(context.Background(), 2)
-	if err != nil {
-		t.Fatalf("FetchUsageQueue returned error: %v", err)
-	}
-	if result.StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", result.StatusCode)
-	}
-	if len(result.Payload) != 2 || string(result.Payload[0]) != `{"request_id":"req-1"}` || string(result.Payload[1]) != `{"request_id":"req-2"}` {
-		t.Fatalf("unexpected usage queue payload: %#v", result.Payload)
-	}
-}
-
-func TestFetchUsageQueueRejectsNonPositiveCount(t *testing.T) {
-	client := NewClient("https://cpa.example.com", "management-secret", 2*time.Second, false)
-	if _, err := client.FetchUsageQueue(context.Background(), 0); err == nil {
-		t.Fatal("expected invalid count error")
-	}
-}
-
 func TestFetchModelsUsesExternalAPIKeyAndParsesOpenAICompatibleResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case cpaManagementExternalAPIKeysEndpoint:
+		case cpaManagementClientAPIKeysEndpoint:
 			if got := r.Header.Get("Authorization"); got != "Bearer management-secret" {
 				t.Fatalf("expected management Authorization header, got %q", got)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"api-keys":["", "   ", "normal-api-key"]}`))
+			_, _ = w.Write([]byte(`["", "   ", "normal-api-key"]`))
 		case cpaModelsEndpoint:
 			if got := r.Header.Get("Authorization"); got != "Bearer normal-api-key" {
 				t.Fatalf("expected normal API Authorization header, got %q", got)
@@ -244,10 +208,10 @@ func TestFetchModelsUsesExternalAPIKeyAndParsesOpenAICompatibleResponse(t *testi
 
 func TestFetchModelsRejectsMissingExternalAPIKeys(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementExternalAPIKeysEndpoint {
+		if r.URL.Path != cpaManagementClientAPIKeysEndpoint {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"api-keys":[]}`))
+		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer server.Close()
 
@@ -260,9 +224,9 @@ func TestFetchModelsRejectsMissingExternalAPIKeys(t *testing.T) {
 func TestFetchModelsDoesNotUseProviderEndpointsWhenCPAExternalAPIKeysAreMissing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case cpaManagementExternalAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":[]}`))
-		case cpaManagementClaudeAPIKeyEndpoint, cpaManagementCodexAPIKeyEndpoint, cpaManagementOpenAICompatibilityEndpoint, cpaModelsEndpoint:
+		case cpaManagementClientAPIKeysEndpoint:
+			_, _ = w.Write([]byte(`[]`))
+		case cpaManagementProviderKeyGroupsEndpoint + "claude", cpaManagementProviderKeyGroupsEndpoint + "codex", cpaManagementProviderKeyGroupsEndpoint + "openai-compatibility", cpaModelsEndpoint:
 			t.Fatalf("FetchModels should not request %s when CPA external API keys are missing", r.URL.Path)
 		default:
 			t.Fatalf("unexpected path %q", r.URL.Path)
@@ -279,8 +243,8 @@ func TestFetchModelsDoesNotUseProviderEndpointsWhenCPAExternalAPIKeysAreMissing(
 func TestFetchModelsHandlesModelNonSuccessStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case cpaManagementExternalAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+		case cpaManagementClientAPIKeysEndpoint:
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			http.Error(w, `{"error":"unavailable"}`, http.StatusBadGateway)
 		default:
@@ -294,13 +258,16 @@ func TestFetchModelsHandlesModelNonSuccessStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-success status error")
 	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
+	}
 }
 
 func TestFetchModelsRejectsRedirectStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case cpaManagementExternalAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+		case cpaManagementClientAPIKeysEndpoint:
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			w.WriteHeader(http.StatusFound)
 			_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
@@ -315,13 +282,16 @@ func TestFetchModelsRejectsRedirectStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected redirect status error")
 	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
+	}
 }
 
 func TestFetchModelsRejectsInvalidModelsJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case cpaManagementExternalAPIKeysEndpoint:
-			_, _ = w.Write([]byte(`{"api-keys":["normal-api-key"]}`))
+		case cpaManagementClientAPIKeysEndpoint:
+			_, _ = w.Write([]byte(`["normal-api-key"]`))
 		case cpaModelsEndpoint:
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`not-json`))
@@ -336,53 +306,56 @@ func TestFetchModelsRejectsInvalidModelsJSON(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected invalid json error")
 	}
+	if !strings.Contains(err.Error(), "models") || strings.Contains(err.Error(), "client api keys") {
+		t.Fatalf("error must come from the /v1/models response, got %v", err)
+	}
 }
 
-func TestProviderMetadataFetchersUseDedicatedEndpoints(t *testing.T) {
+func TestProviderMetadataFetchersReadV8GroupedConfig(t *testing.T) {
 	tests := []struct {
 		name     string
-		path     string
+		family   string
 		fetch    func(context.Context, *Client) (*response.ProviderKeyConfigResult, error)
 		response string
 	}{
 		{
-			name: "gemini",
-			path: cpaManagementGeminiAPIKeyEndpoint,
+			name:   "gemini",
+			family: "gemini",
 			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
 				return client.FetchGeminiAPIKeys(ctx)
 			},
-			response: `[{"apiKey":"gemini-key","prefix":"gemini-prefix","name":"Gemini","auth-index":"gemini-auth-index"}]`,
+			response: `[{"name":"gemini-1","base-url":"https://generativelanguage.googleapis.com","prefix":"group-prefix","keys":[{"api-key":"gemini-key","auth_index":"gemini-auth-index"},{"api-key":"gemini-key-2","prefix":"key-prefix","auth_index":"gemini-auth-index-2"}]}]`,
 		},
 		{
-			name: "claude",
-			path: cpaManagementClaudeAPIKeyEndpoint,
+			name:   "claude",
+			family: "claude",
 			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
 				return client.FetchClaudeAPIKeys(ctx)
 			},
-			response: `[{"api-key":"claude-key","prefix":"claude-prefix","name":"Claude","auth_index":"claude-auth-index"}]`,
+			response: `[{"name":"claude-1","base-url":"https://api.anthropic.com","prefix":"group-prefix","keys":[{"api-key":"claude-key","auth_index":"claude-auth-index"},{"api-key":"claude-key-2","prefix":"key-prefix","auth_index":"claude-auth-index-2"}]}]`,
 		},
 		{
-			name: "codex",
-			path: cpaManagementCodexAPIKeyEndpoint,
+			name:   "codex",
+			family: "codex",
 			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
 				return client.FetchCodexAPIKeys(ctx)
 			},
-			response: `[{"key":"codex-key","prefix":"codex-prefix","name":"Codex","authIndex":"codex-auth-index"}]`,
+			response: `[{"name":"codex-1","base-url":"https://api.openai.com/v1","prefix":"group-prefix","keys":[{"api-key":"codex-key","auth_index":"codex-auth-index"},{"api-key":"codex-key-2","prefix":"key-prefix","auth_index":"codex-auth-index-2"}]}]`,
 		},
 		{
-			name: "vertex",
-			path: cpaManagementVertexAPIKeyEndpoint,
+			name:   "vertex",
+			family: "vertex",
 			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
 				return client.FetchVertexAPIKeys(ctx)
 			},
-			response: `[{"apiKey":"vertex-key","prefix":"vertex-prefix","name":"Vertex","auth-index":"vertex-auth-index"}]`,
+			response: `[{"name":"vertex-1","base-url":"https://vertex.example.com","prefix":"group-prefix","keys":[{"api-key":"vertex-key","auth_index":"vertex-auth-index"},{"api-key":"vertex-key-2","prefix":"key-prefix","auth_index":"vertex-auth-index-2"}]}]`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != tt.path {
+				if r.URL.Path != "/v8/management/config/api-keys/"+tt.family {
 					t.Fatalf("unexpected path %q", r.URL.Path)
 				}
 				if got := r.Header.Get("Authorization"); got != "Bearer management-secret" {
@@ -400,123 +373,67 @@ func TestProviderMetadataFetchersUseDedicatedEndpoints(t *testing.T) {
 			if result.StatusCode != http.StatusOK || len(result.Body) == 0 {
 				t.Fatalf("unexpected result metadata: %+v", result)
 			}
-			if len(result.Payload) != 1 || result.Payload[0].APIKey == "" || result.Payload[0].Prefix == "" || result.Payload[0].Name == "" || result.Payload[0].AuthIndex == "" {
-				t.Fatalf("unexpected provider payload: %#v", result.Payload)
+			if len(result.Payload) != 2 {
+				t.Fatalf("expected one config per key, got %#v", result.Payload)
+			}
+			first, second := result.Payload[0], result.Payload[1]
+			if first.APIKey != tt.name+"-key" || first.AuthIndex != tt.name+"-auth-index" || first.Prefix != "group-prefix" || first.BaseURL == "" || first.Name != "" {
+				t.Fatalf("unexpected first key config: %#v", first)
+			}
+			if second.Prefix != "key-prefix" || second.AuthIndex != tt.name+"-auth-index-2" || second.BaseURL != first.BaseURL {
+				t.Fatalf("key prefix must override group prefix while inheriting base-url: %#v", second)
 			}
 		})
 	}
 }
 
-func TestProviderMetadataFetchersParseWrappedEndpointResponses(t *testing.T) {
-	tests := []struct {
-		name     string
-		path     string
-		fetch    func(context.Context, *Client) (*response.ProviderKeyConfigResult, error)
-		response string
-	}{
-		{
-			name: "gemini",
-			path: cpaManagementGeminiAPIKeyEndpoint,
-			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
-				return client.FetchGeminiAPIKeys(ctx)
-			},
-			response: `{"gemini-api-key":[{"apiKey":"gemini-key","prefix":"gemini-prefix","name":"Gemini","auth-index":"gemini-auth-index"}]}`,
-		},
-		{
-			name: "claude",
-			path: cpaManagementClaudeAPIKeyEndpoint,
-			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
-				return client.FetchClaudeAPIKeys(ctx)
-			},
-			response: `{"claude-api-key":[{"api-key":"claude-key","prefix":"claude-prefix","name":"Claude","auth_index":"claude-auth-index"}]}`,
-		},
-		{
-			name: "codex",
-			path: cpaManagementCodexAPIKeyEndpoint,
-			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
-				return client.FetchCodexAPIKeys(ctx)
-			},
-			response: `{"codex-api-key":[{"key":"codex-key","prefix":"codex-prefix","name":"Codex","authIndex":"codex-auth-index"}]}`,
-		},
-		{
-			name: "vertex",
-			path: cpaManagementVertexAPIKeyEndpoint,
-			fetch: func(ctx context.Context, client *Client) (*response.ProviderKeyConfigResult, error) {
-				return client.FetchVertexAPIKeys(ctx)
-			},
-			response: `{"vertex-api-key":[{"apiKey":"vertex-key","prefix":"vertex-prefix","name":"Vertex","auth-index":"vertex-auth-index"}]}`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != tt.path {
-					t.Fatalf("unexpected path %q", r.URL.Path)
-				}
-				_, _ = w.Write([]byte(tt.response))
-			}))
-			defer server.Close()
-
-			client := NewClient(server.URL, "management-secret", 2*time.Second, false)
-			result, err := tt.fetch(context.Background(), client)
-			if err != nil {
-				t.Fatalf("fetch returned error: %v", err)
-			}
-			if len(result.Payload) != 1 || result.Payload[0].APIKey == "" || result.Payload[0].Prefix == "" || result.Payload[0].Name == "" || result.Payload[0].AuthIndex == "" {
-				t.Fatalf("unexpected wrapped provider payload: %#v", result.Payload)
-			}
-		})
-	}
-}
-
-func TestFetchOpenAICompatibilityParsesWrappedEndpointResponse(t *testing.T) {
+func TestProviderMetadataFetchersTreatMissingV8ConfigNodeAsEmpty(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementOpenAICompatibilityEndpoint {
-			t.Fatalf("unexpected path %q", r.URL.Path)
-		}
-		_, _ = w.Write([]byte(`{"openai-compatibility":[{"id":"custom-openai","prefix":"custom","api-key-entries":[{"api-key":"custom-key","auth-index":"custom-auth-index"}]}]}`))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not_found"}`))
 	}))
 	defer server.Close()
 
 	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
-	result, err := client.FetchOpenAICompatibility(context.Background())
-	if err != nil {
-		t.Fatalf("FetchOpenAICompatibility returned error: %v", err)
+	gemini, err := client.FetchGeminiAPIKeys(context.Background())
+	if err != nil || len(gemini.Payload) != 0 {
+		t.Fatalf("missing gemini node should be an empty snapshot, got %#v err=%v", gemini, err)
 	}
-	if len(result.Payload) != 1 || result.Payload[0].Name != "custom-openai" || result.Payload[0].Prefix != "custom" || len(result.Payload[0].APIKeyEntries) != 1 || result.Payload[0].APIKeyEntries[0].APIKey != "custom-key" || result.Payload[0].APIKeyEntries[0].AuthIndex != "custom-auth-index" {
-		t.Fatalf("unexpected wrapped openai compatibility payload: %#v", result.Payload)
+	openai, err := client.FetchOpenAICompatibility(context.Background())
+	if err != nil || len(openai.Payload) != 0 {
+		t.Fatalf("missing openai-compatibility node should be an empty snapshot, got %#v err=%v", openai, err)
+	}
+	keys, err := client.FetchExternalAPIKeys(context.Background())
+	if err != nil || len(keys.Payload.ExternalAPIKeys) != 0 {
+		t.Fatalf("missing access.api-keys node should be an empty list, got %#v err=%v", keys, err)
 	}
 }
 
-func TestFetchOpenAICompatibilityKeepsLegacyKeyAlias(t *testing.T) {
+func TestProviderMetadataFetchersRejectMissingV8Route(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementOpenAICompatibilityEndpoint {
-			t.Fatalf("unexpected path %q", r.URL.Path)
-		}
-		_, _ = w.Write([]byte(`{"openai-compatibility":[{"id":"legacy-openai","api-key-entries":[{"key":"legacy-key","auth_index":"legacy-auth-index"}]}]}`))
+		http.NotFound(w, r)
 	}))
 	defer server.Close()
 
 	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
-	result, err := client.FetchOpenAICompatibility(context.Background())
-	if err != nil {
-		t.Fatalf("FetchOpenAICompatibility returned error: %v", err)
+	if _, err := client.FetchGeminiAPIKeys(context.Background()); err == nil {
+		t.Fatal("a CPA without the v8 config route must fail instead of reporting empty provider keys")
 	}
-	if len(result.Payload) != 1 || len(result.Payload[0].APIKeyEntries) != 1 || result.Payload[0].APIKeyEntries[0].APIKey != "legacy-key" || result.Payload[0].APIKeyEntries[0].AuthIndex != "legacy-auth-index" {
-		t.Fatalf("unexpected legacy openai compatibility payload: %#v", result.Payload)
+	if _, err := client.FetchExternalAPIKeys(context.Background()); err == nil {
+		t.Fatal("a CPA without the v8 config route must fail instead of reporting no client keys")
 	}
 }
 
-func TestFetchOpenAICompatibilityUsesDedicatedEndpoint(t *testing.T) {
+func TestFetchOpenAICompatibilityReadsV8Groups(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != cpaManagementOpenAICompatibilityEndpoint {
+		if r.URL.Path != cpaManagementProviderKeyGroupsEndpoint+"openai-compatibility" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer management-secret" {
 			t.Fatalf("expected management Authorization header, got %q", got)
 		}
-		_, _ = w.Write([]byte(`[{"id":"custom-openai","prefix":"custom","api-keys":["custom-key"]}]`))
+		_, _ = w.Write([]byte(`[{"name":"OpenRouter","prefix":"openrouter","base-url":"https://openrouter.ai/api/v1","keys":[{"api-key":"router-key","auth_index":"router-auth-index"},{"api-key":""}]},{"name":"Keyless","base-url":"https://keyless.example.com","keys":[],"auth_index":"keyless-auth"}]`))
 	}))
 	defer server.Close()
 
@@ -525,18 +442,113 @@ func TestFetchOpenAICompatibilityUsesDedicatedEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchOpenAICompatibility returned error: %v", err)
 	}
-	if result.StatusCode != http.StatusOK || len(result.Body) == 0 {
-		t.Fatalf("unexpected result metadata: %+v", result)
-	}
-	if len(result.Payload) != 1 || result.Payload[0].Name != "custom-openai" || result.Payload[0].Prefix != "custom" || len(result.Payload[0].APIKeyEntries) != 1 || result.Payload[0].APIKeyEntries[0].APIKey != "custom-key" {
+	if len(result.Payload) != 2 {
 		t.Fatalf("unexpected openai compatibility payload: %#v", result.Payload)
+	}
+	router := result.Payload[0]
+	if router.Name != "OpenRouter" || router.Prefix != "openrouter" || router.BaseURL != "https://openrouter.ai/api/v1" || len(router.APIKeyEntries) != 1 || router.APIKeyEntries[0].APIKey != "router-key" || router.APIKeyEntries[0].AuthIndex != "router-auth-index" {
+		t.Fatalf("unexpected openrouter group: %#v", router)
+	}
+	if len(result.Payload[1].APIKeyEntries) != 0 {
+		t.Fatalf("keyless group must not produce key entries: %#v", result.Payload[1])
+	}
+}
+
+func TestFetchInFlightRequestsReportsSupportAndCounts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != cpaManagementInFlightEndpoint {
+			t.Fatalf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"in_flight":3,"oldest_started_at":"2026-12-05T06:00:00Z","by_provider":{"claude":2,"codex":1}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
+	result, err := client.FetchInFlightRequests(context.Background())
+	if err != nil {
+		t.Fatalf("FetchInFlightRequests returned error: %v", err)
+	}
+	if !result.Supported || result.Payload.InFlight != 3 || result.Payload.ByProvider["claude"] != 2 || result.Payload.OldestStartedAt == nil {
+		t.Fatalf("unexpected in-flight result: %#v", result)
+	}
+}
+
+func TestFetchInFlightRequestsReportsUnsupportedOnOlderCPA(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
+	result, err := client.FetchInFlightRequests(context.Background())
+	if err != nil {
+		t.Fatalf("missing route should not be an error: %v", err)
+	}
+	if result.Supported {
+		t.Fatalf("missing route must be reported as unsupported: %#v", result)
+	}
+}
+
+func TestFetchServerIDReadsIdentityAndBypassesGuard(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != cpaManagementServerIDEndpoint {
+			t.Fatalf("unexpected path %q", r.URL.Path)
+		}
+		w.Header().Set(ServerIDHeader, "other-instance")
+		_, _ = w.Write([]byte(`{"server-id":"other-instance"}`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatalf("NewInstanceGuard: %v", err)
+	}
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	serverID, supported, err := client.FetchServerID(context.Background())
+	if err != nil || !supported || serverID != "other-instance" {
+		t.Fatalf("FetchServerID = %q %v %v", serverID, supported, err)
+	}
+	if guard.Status().State != InstanceStatePending {
+		t.Fatalf("FetchServerID must leave the verdict to the guard's caller, got %s", guard.Status().State)
+	}
+}
+
+func TestGuardedClientRejectsResponsesFromAnotherInstance(t *testing.T) {
+	serverID := "bound-instance"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(ServerIDHeader, serverID)
+		_, _ = w.Write([]byte(`["client-key"]`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatalf("NewInstanceGuard: %v", err)
+	}
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	if _, err := client.FetchExternalAPIKeys(context.Background()); err != nil {
+		t.Fatalf("first response should bind: %v", err)
+	}
+	if store.binding.ServerID != "bound-instance" {
+		t.Fatalf("first observed server id was not persisted: %#v", store.binding)
+	}
+
+	serverID = "other-instance"
+	result, err := client.FetchExternalAPIKeys(context.Background())
+	if !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("expected ErrInstanceMismatch, got %v", err)
+	}
+	if len(result.Payload.ExternalAPIKeys) != 0 {
+		t.Fatalf("a rejected response must not be decoded: %#v", result.Payload)
 	}
 }
 
 func TestNewClientTLSSkipVerify(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"api-keys":["test-key"]}`))
+		_, _ = w.Write([]byte(`["test-key"]`))
 	}))
 	defer server.Close()
 
@@ -701,5 +713,64 @@ func TestSetAuthFileDisabledPatchesStatusEndpoint(t *testing.T) {
 	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
 	if err := client.SetAuthFileDisabled(context.Background(), "codex-user.json", true); err != nil {
 		t.Fatalf("SetAuthFileDisabled returned error: %v", err)
+	}
+}
+
+func TestGuardedClientSendsNothingWhileMismatchIsLatched(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set(ServerIDHeader, "other-instance")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = guard.AdmitResponse(context.Background(), "other-instance")
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	if err := client.SetAuthFileDisabled(context.Background(), "codex.json", true); !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("expected ErrInstanceMismatch, got %v", err)
+	}
+	if requests != 0 {
+		t.Fatalf("a latched guard must not let a write reach CPA, got %d requests", requests)
+	}
+}
+
+func TestGuardedClientRejectsMissingNodeFromAnotherInstance(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(ServerIDHeader, "other-instance")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not_found"}`))
+	}))
+	defer server.Close()
+
+	store := &memoryInstanceBindingStore{binding: InstanceBinding{ServerID: "bound-instance"}, found: true}
+	guard, err := NewInstanceGuard(context.Background(), store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false).WithInstanceGuard(guard)
+	if _, err := client.FetchGeminiAPIKeys(context.Background()); !errors.Is(err, ErrInstanceMismatch) {
+		t.Fatalf("another instance's empty node must not replace identities, got %v", err)
+	}
+}
+
+func TestDisabledManagementIsNotReportedAsOlderCPA(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// CPA in Home mode or with management disabled aborts with an empty 404.
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "management-secret", 2*time.Second, false)
+	if _, err := client.FetchInFlightRequests(context.Background()); err == nil {
+		t.Fatal("disabled management must be an error, not an unsupported route")
+	}
+	if _, _, err := client.FetchServerID(context.Background()); err == nil {
+		t.Fatal("disabled management must be an error, not an unsupported route")
 	}
 }

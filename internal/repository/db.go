@@ -52,14 +52,21 @@ func OpenDatabase(cfg config.Config) (*gorm.DB, error) {
 		return nil, err
 	}
 	if !databaseExists || !hasTables {
-		if err := db.AutoMigrate(entities.All()...); err != nil {
-			return nil, fmt.Errorf("auto migrate fresh database: %w", err)
-		}
-		if err := EnsureUsageRollupBackfillState(db); err != nil {
-			return nil, fmt.Errorf("seed usage rollup backfill state: %w", err)
-		}
-		if err := migration.MarkAllAsApplied(db); err != nil {
-			return nil, fmt.Errorf("mark schema migrations applied: %w", err)
+		// One transaction, so a crash during creation leaves an empty file
+		// that the next start creates again, not tables without a ledger.
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.AutoMigrate(entities.All()...); err != nil {
+				return fmt.Errorf("auto migrate fresh database: %w", err)
+			}
+			if err := EnsureUsageRollupBackfillState(tx); err != nil {
+				return fmt.Errorf("seed usage rollup backfill state: %w", err)
+			}
+			if err := migration.MarkAllAsApplied(tx); err != nil {
+				return fmt.Errorf("mark schema migrations applied: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
 		return db, nil
 	}
@@ -245,11 +252,4 @@ func inspectStorageVacuum(db *gorm.DB) (dto.StorageVacuumResult, error) {
 		return result, fmt.Errorf("inspect sqlite reclaimable pages before vacuum: %w", err)
 	}
 	return result, nil
-}
-
-func Vacuum(db *gorm.DB) error {
-	if db == nil {
-		return fmt.Errorf("database is nil")
-	}
-	return db.Exec("VACUUM").Error
 }

@@ -15,7 +15,7 @@ var configEnvKeys = []string{
 	"APP_PORT", "APP_BASE_PATH", "WORK_DIR", "CPA_BASE_URL", "CPA_MANAGEMENT_KEY", "POLL_INTERVAL",
 	"USAGE_SYNC_MODE", "REDIS_QUEUE_ADDR", "REDIS_QUEUE_TLS", "REDIS_QUEUE_BATCH_SIZE", "REDIS_QUEUE_IDLE_INTERVAL",
 	"USAGE_ROLLUP_BACKFILL_BATCH_HOURS", "USAGE_ROLLUP_BACKFILL_IDLE_INTERVAL", "USAGE_ROLLUP_BACKFILL_ERROR_BACKOFF",
-	"SQLITE_PATH", "BACKUP_ENABLED", "BACKUP_DIR", "BACKUP_INTERVAL", "BACKUP_RETENTION_DAYS",
+	"SQLITE_PATH",
 	"REQUEST_TIMEOUT", "LOG_LEVEL", "LOG_FILE_ENABLED", "LOG_DIR", "LOG_RETENTION_DAYS",
 	"AUTH_ENABLED", "CPA_USAGE_LOGIN_PASSWORD", "AUTH_SESSION_TTL", "TRUSTED_PROXIES", "TZ", "TLS_SKIP_VERIFY",
 	"AUTH_SESSION_SECRET", "AUTH_SESSION_COOKIE_NAME", "AUTH_SESSION_COOKIE_DOMAIN", "AUTH_SESSION_COOKIE_PATH",
@@ -87,13 +87,13 @@ func withIsolatedEnvFiles(t *testing.T) {
 	executableDir = func() (string, error) { return exeDir, nil }
 }
 
-func TestLoadFromEnvAppliesDefaults(t *testing.T) {
+func TestLoadAppliesDefaults(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-	cfg, err := LoadFromEnv()
+	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if cfg.AppPort != "8080" {
@@ -105,20 +105,8 @@ func TestLoadFromEnvAppliesDefaults(t *testing.T) {
 	if cfg.TrustedProxies != nil {
 		t.Fatalf("expected trusted proxies to be unset by default, got %v", cfg.TrustedProxies)
 	}
-	if !cfg.BackupEnabled {
-		t.Fatal("expected backup to be enabled by default")
-	}
 	if cfg.WorkDir != filepath.Join(".", "data") {
 		t.Fatalf("expected default work dir ./data, got %s", cfg.WorkDir)
-	}
-	if cfg.BackupDir != filepath.Join("data", "backups") {
-		t.Fatalf("expected default backup dir data/backups, got %s", cfg.BackupDir)
-	}
-	if cfg.BackupInterval != 24*time.Hour {
-		t.Fatalf("expected default backup interval 24h, got %s", cfg.BackupInterval)
-	}
-	if cfg.BackupRetentionDays != 7 {
-		t.Fatalf("expected default backup retention 7 days, got %d", cfg.BackupRetentionDays)
 	}
 	if cfg.RequestTimeout != 30*time.Second {
 		t.Fatalf("expected default request timeout 30s, got %s", cfg.RequestTimeout)
@@ -198,7 +186,7 @@ func TestLoadReadsSpecifiedEnvFile(t *testing.T) {
 		t.Fatalf("Load returned error: %v", err)
 	}
 
-	if cfg.CPABaseURL != "https://from-file.example.com" || cfg.CPAManagementKey != "from-file" || cfg.AppPort != "9091" || cfg.WorkDir != filepath.Join(envDir, "custom-data") || cfg.SQLitePath != filepath.Join(envDir, "custom-data", "app.db") || cfg.LogDir != filepath.Join(envDir, "custom-data", "logs") || cfg.BackupDir != filepath.Join(envDir, "custom-data", "backups") {
+	if cfg.CPABaseURL != "https://from-file.example.com" || cfg.CPAManagementKey != "from-file" || cfg.AppPort != "9091" || cfg.WorkDir != filepath.Join(envDir, "custom-data") || cfg.SQLitePath != filepath.Join(envDir, "custom-data", "app.db") || cfg.LogDir != filepath.Join(envDir, "custom-data", "logs") {
 		t.Fatalf("expected config values from specified env file, got %+v", cfg)
 	}
 }
@@ -235,7 +223,7 @@ func TestLoadResolvesRelativeEnvFilePathBase(t *testing.T) {
 		t.Fatalf("resolve env file path: %v", err)
 	}
 	expectedWorkDir := filepath.Join(filepath.Dir(envFileAbsolutePath), "data")
-	if cfg.WorkDir != expectedWorkDir || cfg.SQLitePath != filepath.Join(expectedWorkDir, "app.db") || cfg.LogDir != filepath.Join(expectedWorkDir, "logs") || cfg.BackupDir != filepath.Join(expectedWorkDir, "backups") {
+	if cfg.WorkDir != expectedWorkDir || cfg.SQLitePath != filepath.Join(expectedWorkDir, "app.db") || cfg.LogDir != filepath.Join(expectedWorkDir, "logs") {
 		t.Fatalf("expected paths under %q, got %+v", expectedWorkDir, cfg)
 	}
 }
@@ -244,7 +232,7 @@ func TestLoadIgnoresLegacyPathOverrides(t *testing.T) {
 	withIsolatedEnvFiles(t)
 	envDir := t.TempDir()
 	envPath := filepath.Join(envDir, "legacy.env")
-	content := "CPA_BASE_URL=https://legacy.example.com\nCPA_MANAGEMENT_KEY=legacy\nWORK_DIR=./work\nSQLITE_PATH=./legacy/app.db\nLOG_DIR=./legacy/logs\nBACKUP_DIR=./legacy/backups\n"
+	content := "CPA_BASE_URL=https://legacy.example.com\nCPA_MANAGEMENT_KEY=legacy\nWORK_DIR=./work\nSQLITE_PATH=./legacy/app.db\nLOG_DIR=./legacy/logs\n"
 	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
 		t.Fatalf("write env file: %v", err)
 	}
@@ -255,7 +243,7 @@ func TestLoadIgnoresLegacyPathOverrides(t *testing.T) {
 	}
 
 	expectedWorkDir := filepath.Join(envDir, "work")
-	if cfg.WorkDir != expectedWorkDir || cfg.SQLitePath != filepath.Join(expectedWorkDir, "app.db") || cfg.LogDir != filepath.Join(expectedWorkDir, "logs") || cfg.BackupDir != filepath.Join(expectedWorkDir, "backups") {
+	if cfg.WorkDir != expectedWorkDir || cfg.SQLitePath != filepath.Join(expectedWorkDir, "app.db") || cfg.LogDir != filepath.Join(expectedWorkDir, "logs") {
 		t.Fatalf("expected legacy path overrides to be ignored, got %+v", cfg)
 	}
 }
@@ -284,7 +272,7 @@ func TestLoadFallsBackToExecutableDirEnv(t *testing.T) {
 		t.Fatalf("Load returned error: %v", err)
 	}
 
-	if cfg.CPABaseURL != "https://from-exe.example.com" || cfg.CPAManagementKey != "from-exe" || cfg.WorkDir != filepath.Join(exeDir, "data") || cfg.SQLitePath != filepath.Join(exeDir, "data", "app.db") || cfg.LogDir != filepath.Join(exeDir, "data", "logs") || cfg.BackupDir != filepath.Join(exeDir, "data", "backups") {
+	if cfg.CPABaseURL != "https://from-exe.example.com" || cfg.CPAManagementKey != "from-exe" || cfg.WorkDir != filepath.Join(exeDir, "data") || cfg.SQLitePath != filepath.Join(exeDir, "data", "app.db") || cfg.LogDir != filepath.Join(exeDir, "data", "logs") {
 		t.Fatalf("expected config values from executable dir env, got %+v", cfg)
 	}
 }
@@ -299,16 +287,16 @@ func TestDefaultTimeZoneIsLoadable(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvAppliesDefaultTimeZone(t *testing.T) {
+func TestLoadAppliesDefaultTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "")
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "Asia/Shanghai" {
@@ -316,16 +304,16 @@ func TestLoadFromEnvAppliesDefaultTimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvHonorsExplicitTimeZone(t *testing.T) {
+func TestLoadHonorsExplicitTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "UTC")
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "UTC" {
@@ -333,16 +321,16 @@ func TestLoadFromEnvHonorsExplicitTimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvHonorsExplicitIANATimeZone(t *testing.T) {
+func TestLoadHonorsExplicitIANATimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "America/New_York")
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if time.Local.String() != "America/New_York" {
@@ -350,26 +338,26 @@ func TestLoadFromEnvHonorsExplicitIANATimeZone(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidTimeZone(t *testing.T) {
+func TestLoadRejectsInvalidTimeZone(t *testing.T) {
 	previousLocal := time.Local
 	t.Cleanup(func() { time.Local = previousLocal })
 	t.Setenv("TZ", "Not/AZone")
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || !strings.Contains(err.Error(), "TZ is invalid") {
 		t.Fatalf("expected invalid TZ error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
+func TestLoadRequiresCriticalValues(t *testing.T) {
 	withIsolatedEnvFiles(t)
 
 	t.Run("missing base url", func(t *testing.T) {
 		t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 
-		_, err := LoadFromEnv()
+		_, err := Load(LoadOptions{})
 		if err == nil || err.Error() != "CPA_BASE_URL is required" {
 			t.Fatalf("expected CPA_BASE_URL required error, got %v", err)
 		}
@@ -378,7 +366,7 @@ func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
 	t.Run("missing management key", func(t *testing.T) {
 		t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 
-		_, err := LoadFromEnv()
+		_, err := Load(LoadOptions{})
 		if err == nil || err.Error() != "CPA_MANAGEMENT_KEY is required" {
 			t.Fatalf("expected CPA_MANAGEMENT_KEY required error, got %v", err)
 		}
@@ -389,7 +377,7 @@ func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
 		t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 		t.Setenv("AUTH_ENABLED", "true")
 
-		_, err := LoadFromEnv()
+		_, err := Load(LoadOptions{})
 		if err == nil || err.Error() != "CPA_USAGE_LOGIN_PASSWORD is required when AUTH_ENABLED is true" {
 			t.Fatalf("expected CPA_USAGE_LOGIN_PASSWORD required error, got %v", err)
 		}
@@ -402,7 +390,7 @@ func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
 		t.Setenv("CPA_USAGE_LOGIN_PASSWORD", "secret")
 		t.Setenv("AUTH_SESSION_SECRET", "short")
 
-		_, err := LoadFromEnv()
+		_, err := Load(LoadOptions{})
 		if err == nil || err.Error() != "AUTH_SESSION_SECRET must be at least 32 characters when set" {
 			t.Fatalf("expected AUTH_SESSION_SECRET length error, got %v", err)
 		}
@@ -413,33 +401,33 @@ func TestLoadFromEnvRequiresCriticalValues(t *testing.T) {
 		t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 		t.Setenv("AUTH_SESSION_COOKIE_PATH", "usage")
 
-		_, err := LoadFromEnv()
+		_, err := Load(LoadOptions{})
 		if err == nil || err.Error() != "AUTH_SESSION_COOKIE_PATH is invalid: must start with '/'" {
 			t.Fatalf("expected AUTH_SESSION_COOKIE_PATH validation error, got %v", err)
 		}
 	})
 }
 
-func TestLoadFromEnvIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
+func TestLoadIgnoresRemovedLegacySyncEnvVars(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("USAGE_SYNC_MODE", "invalid")
 	t.Setenv("POLL_INTERVAL", "not-a-duration")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv should ignore removed legacy sync env vars, got error: %v", err)
+		t.Fatalf("Load should ignore removed legacy sync env vars, got error: %v", err)
 	}
 }
 
-func TestLoadFromEnvUsesRedisQueueAddrOverride(t *testing.T) {
+func TestLoadUsesRedisQueueAddrOverride(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "https://cpa.example.com")
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_ADDR", "redis-stream.example.com:6380")
 
-	cfg, err := LoadFromEnv()
+	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if cfg.RedisQueueAddr != "redis-stream.example.com:6380" {
@@ -447,40 +435,37 @@ func TestLoadFromEnvUsesRedisQueueAddrOverride(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvIgnoresRemovedRedisQueueKeyOverride(t *testing.T) {
+func TestLoadIgnoresRemovedRedisQueueKeyOverride(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "https://cpa.example.com")
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_KEY", "custom-queue")
 
-	cfg, err := LoadFromEnv()
+	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 	if cfg.RedisQueueKey != RedisQueueKeyDefault {
 		t.Fatalf("expected removed redis queue key override to be ignored, got %q", cfg.RedisQueueKey)
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveRedisQueueBatchSize(t *testing.T) {
+func TestLoadRejectsNonPositiveRedisQueueBatchSize(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_BATCH_SIZE", "0")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "REDIS_QUEUE_BATCH_SIZE must be positive" {
 		t.Fatalf("expected REDIS_QUEUE_BATCH_SIZE validation error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvParsesOverrides(t *testing.T) {
+func TestLoadParsesOverrides(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("WORK_DIR", "/tmp/work")
 	t.Setenv("APP_PORT", "9090")
 	t.Setenv("APP_BASE_PATH", "/cpa/")
-	t.Setenv("BACKUP_ENABLED", "false")
-	t.Setenv("BACKUP_INTERVAL", "2h")
-	t.Setenv("BACKUP_RETENTION_DAYS", "7")
 	t.Setenv("REQUEST_TIMEOUT", "15s")
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("LOG_FILE_ENABLED", "false")
@@ -500,9 +485,9 @@ func TestLoadFromEnvParsesOverrides(t *testing.T) {
 	t.Setenv("TLS_SKIP_VERIFY", "true")
 	t.Setenv("REDIS_QUEUE_TLS", "true")
 
-	cfg, err := LoadFromEnv()
+	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 
 	if !cfg.TLSSkipVerify {
@@ -511,7 +496,7 @@ func TestLoadFromEnvParsesOverrides(t *testing.T) {
 	if !cfg.RedisQueueTLS {
 		t.Fatal("expected redis queue TLS to be enabled when set to true")
 	}
-	if cfg.AppPort != "9090" || cfg.AppBasePath != "/cpa" || cfg.WorkDir != "/tmp/work" || cfg.SQLitePath != filepath.Join("/tmp/work", "app.db") || cfg.BackupEnabled || cfg.BackupDir != filepath.Join("/tmp/work", "backups") || cfg.BackupInterval != 2*time.Hour || cfg.BackupRetentionDays != 7 || cfg.RequestTimeout != 15*time.Second || cfg.LogLevel != "debug" || cfg.LogFileEnabled || cfg.LogDir != filepath.Join("/tmp/work", "logs") || cfg.LogRetentionDays != 14 || !cfg.AuthEnabled || cfg.LoginPassword != "top-secret" || cfg.AuthSessionTTL != 12*time.Hour || cfg.AuthSessionSecret != "0123456789abcdef0123456789abcdef" || cfg.AuthSessionCookieName != "shared_cpa_session" || cfg.AuthSessionCookieDomain != "cpa.example.com" || cfg.AuthSessionCookiePath != "/" || cfg.RedisQueueIdleInterval != 2*time.Second || cfg.UsageRollupBackfillBatchHours != 12 || cfg.UsageRollupBackfillIdleInterval != 3*time.Second || cfg.UsageRollupBackfillErrorBackoff != 45*time.Second {
+	if cfg.AppPort != "9090" || cfg.AppBasePath != "/cpa" || cfg.WorkDir != "/tmp/work" || cfg.SQLitePath != filepath.Join("/tmp/work", "app.db") || cfg.RequestTimeout != 15*time.Second || cfg.LogLevel != "debug" || cfg.LogFileEnabled || cfg.LogDir != filepath.Join("/tmp/work", "logs") || cfg.LogRetentionDays != 14 || !cfg.AuthEnabled || cfg.LoginPassword != "top-secret" || cfg.AuthSessionTTL != 12*time.Hour || cfg.AuthSessionSecret != "0123456789abcdef0123456789abcdef" || cfg.AuthSessionCookieName != "shared_cpa_session" || cfg.AuthSessionCookieDomain != "cpa.example.com" || cfg.AuthSessionCookiePath != "/" || cfg.RedisQueueIdleInterval != 2*time.Second || cfg.UsageRollupBackfillBatchHours != 12 || cfg.UsageRollupBackfillIdleInterval != 3*time.Second || cfg.UsageRollupBackfillErrorBackoff != 45*time.Second {
 		t.Fatalf("unexpected config override result: %+v", cfg)
 	}
 	if !slices.Equal(cfg.TrustedProxies, []string{"198.51.100.10", "10.0.0.0/8"}) {
@@ -519,29 +504,14 @@ func TestLoadFromEnvParsesOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveBackupInterval(t *testing.T) {
-	for _, value := range []string{"0s", "-1h"} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
-			t.Setenv("CPA_MANAGEMENT_KEY", "secret")
-			t.Setenv("BACKUP_INTERVAL", value)
-
-			_, err := LoadFromEnv()
-			if err == nil || err.Error() != "BACKUP_INTERVAL must be positive" {
-				t.Fatalf("expected BACKUP_INTERVAL validation error, got %v", err)
-			}
-		})
-	}
-}
-
-func TestLoadFromEnvRejectsNonPositiveRequestTimeout(t *testing.T) {
+func TestLoadRejectsNonPositiveRequestTimeout(t *testing.T) {
 	for _, value := range []string{"0s", "-1s"} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 			t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 			t.Setenv("REQUEST_TIMEOUT", value)
 
-			_, err := LoadFromEnv()
+			_, err := Load(LoadOptions{})
 			if err == nil || err.Error() != "REQUEST_TIMEOUT must be positive" {
 				t.Fatalf("expected REQUEST_TIMEOUT validation error, got %v", err)
 			}
@@ -549,40 +519,29 @@ func TestLoadFromEnvRejectsNonPositiveRequestTimeout(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvRejectsNegativeBackupRetentionDays(t *testing.T) {
-	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
-	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
-	t.Setenv("BACKUP_RETENTION_DAYS", "-1")
-
-	_, err := LoadFromEnv()
-	if err == nil || err.Error() != "BACKUP_RETENTION_DAYS must be non-negative" {
-		t.Fatalf("expected BACKUP_RETENTION_DAYS validation error, got %v", err)
-	}
-}
-
-func TestLoadFromEnvRejectsNegativeLogRetentionDays(t *testing.T) {
+func TestLoadRejectsNegativeLogRetentionDays(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("LOG_RETENTION_DAYS", "-1")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "LOG_RETENTION_DAYS must be non-negative" {
 		t.Fatalf("expected LOG_RETENTION_DAYS validation error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveRedisQueueIdleInterval(t *testing.T) {
+func TestLoadRejectsNonPositiveRedisQueueIdleInterval(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_IDLE_INTERVAL", "0s")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "REDIS_QUEUE_IDLE_INTERVAL must be positive" {
 		t.Fatalf("expected REDIS_QUEUE_IDLE_INTERVAL validation error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
+func TestLoadRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
 	for _, testCase := range []struct {
 		name    string
 		key     string
@@ -598,7 +557,7 @@ func TestLoadFromEnvRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
 			t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 			t.Setenv(testCase.key, testCase.value)
 
-			_, err := LoadFromEnv()
+			_, err := Load(LoadOptions{})
 			if err == nil || err.Error() != testCase.message {
 				t.Fatalf("expected %s validation error, got %v", testCase.key, err)
 			}
@@ -606,49 +565,49 @@ func TestLoadFromEnvRejectsNonPositiveUsageRollupBackfillConfig(t *testing.T) {
 	}
 }
 
-func TestLoadFromEnvIgnoresRemovedRedisDrainEnvOverrides(t *testing.T) {
+func TestLoadIgnoresRemovedRedisDrainEnvOverrides(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("REDIS_QUEUE_ERROR_BACKOFF", "20s")
 	t.Setenv("REDIS_METADATA_SYNC_INTERVAL", "45s")
 
-	cfg, err := LoadFromEnv()
+	cfg, err := Load(LoadOptions{})
 	if err != nil {
-		t.Fatalf("LoadFromEnv returned error: %v", err)
+		t.Fatalf("Load returned error: %v", err)
 	}
 	if cfg.RedisQueueErrorBackoff != RedisQueueErrorBackoffDefault || cfg.MetadataSyncInterval != MetadataSyncIntervalDefault {
 		t.Fatalf("expected removed env overrides to be ignored, got error_backoff=%s metadata_interval=%s", cfg.RedisQueueErrorBackoff, cfg.MetadataSyncInterval)
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidBasePath(t *testing.T) {
+func TestLoadRejectsInvalidBasePath(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("APP_BASE_PATH", "cpa")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "APP_BASE_PATH is invalid: must start with '/'" {
 		t.Fatalf("expected APP_BASE_PATH validation error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvRejectsNonPositiveAuthSessionTTL(t *testing.T) {
+func TestLoadRejectsNonPositiveAuthSessionTTL(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("AUTH_SESSION_TTL", "0s")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "AUTH_SESSION_TTL must be positive" {
 		t.Fatalf("expected AUTH_SESSION_TTL validation error, got %v", err)
 	}
 }
 
-func TestLoadFromEnvRejectsInvalidTrustedProxies(t *testing.T) {
+func TestLoadRejectsInvalidTrustedProxies(t *testing.T) {
 	t.Setenv("CPA_BASE_URL", "http://127.0.0.1:"+cpa.ManagementRedisDefaultPort)
 	t.Setenv("CPA_MANAGEMENT_KEY", "secret")
 	t.Setenv("TRUSTED_PROXIES", "not-an-ip")
 
-	_, err := LoadFromEnv()
+	_, err := Load(LoadOptions{})
 	if err == nil || err.Error() != "TRUSTED_PROXIES must contain only IP addresses or CIDR ranges" {
 		t.Fatalf("expected TRUSTED_PROXIES validation error, got %v", err)
 	}

@@ -25,7 +25,7 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 		case "/v8/management/credentials":
 			v8Read = true
 			_, _ = w.Write([]byte(`{"files":[{"auth_index":"codex-auth","name":"codex.json","type":"codex","provider":"codex","status":"error","requires_sign_in":true,"renewal_state":"expired_sign_in_required","recovery_stage":"sign_in_required","access_token_expires_at":"2026-10-29T10:00:00Z","next_action":"sign_in","recovery_hint":"Re-authenticate on this CPA instance.","refresh_error":{"code":"invalid_grant","message":"do not retain","http_status":400}}]}`))
-		case "/v0/management/gemini-api-key", "/v0/management/claude-api-key", "/v0/management/codex-api-key", "/v0/management/vertex-api-key", "/v0/management/openai-compatibility":
+		case "/v8/management/config/api-keys/gemini", "/v8/management/config/api-keys/claude", "/v8/management/config/api-keys/codex", "/v8/management/config/api-keys/vertex", "/v8/management/config/api-keys/openai-compatibility":
 			_, _ = w.Write([]byte(`[]`))
 		default:
 			http.NotFound(w, r)
@@ -42,11 +42,11 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
-	syncService := service.NewSyncService(db, config.Config{
+	syncService := service.NewInstanceGuardedSyncService(db, config.Config{
 		CPABaseURL:       cpaServer.URL,
 		CPAManagementKey: "management-secret",
 		RequestTimeout:   2 * time.Second,
-	})
+	}, nil)
 	if err := syncService.SyncMetadata(context.Background()); err != nil {
 		t.Fatalf("sync v8 metadata: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestAuthRenewalAcrossCPAV8SyncSQLiteAndIdentityAPI(t *testing.T) {
 
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: repository.NewUsageIdentityReader(db)})
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil))
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK {
 		t.Fatalf("expected identity API 200, got %d: %s", response.Code, body)

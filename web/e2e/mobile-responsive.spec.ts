@@ -59,10 +59,14 @@ test("dashboard controls and evidence stay inside each responsive viewport", asy
   await expect(page.getByText("priced-model")).toBeVisible()
   await expect(page.getByText("Needs attention", { exact: true })).toBeVisible()
   await expect(page.getByText("Pricing Missing")).toBeVisible()
+  expect(identityReads).toBe(0)
+  await expectNoDocumentOverflow(page)
+
+  await page.getByRole("tab", { name: /Capacity/ }).click()
   const capacity = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Live Capacity/ }) })
   await expect(capacity.getByRole("heading", { name: /^Live Capacity/ })).toBeAttached()
-  expect(identityReads).toBe(0)
-  await capacity.scrollIntoViewIfNeeded()
+  // Needs-attention signals stay visible above every tab.
+  await expect(page.getByText("Needs attention", { exact: true })).toBeVisible()
   await expect.poll(() => identityReads).toBe(1)
   await expect(page.getByText("Agent Codex")).toBeVisible()
   await expect(page.getByText("Plus", { exact: true })).toBeVisible()
@@ -88,6 +92,9 @@ test("dashboard controls and evidence stay inside each responsive viewport", asy
       return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3)
     }))
     .toEqual([255, 255, 255])
+  await expectNoDocumentOverflow(page)
+
+  await page.getByRole("tab", { name: /Health/ }).click()
   await expect(page.getByText("Request evidence")).toBeVisible()
   await expect(page.getByText("Agent API Key").first()).toBeVisible()
   const evidenceCard = page.getByText("Request evidence").locator("xpath=ancestor::*[contains(@class,'rounded-xl')][1]")
@@ -121,15 +128,25 @@ test("dashboard controls and evidence stay inside each responsive viewport", asy
 test("reference data controls are usable without viewport overflow", async ({ page }) => {
   await page.goto("/reference")
 
-  await page.getByPlaceholder("Search").fill("Agent")
-  await page.getByRole("button", { name: "Key alias scope: Accounts" }).click()
-  await page.getByRole("button", { name: "Key alias scope: API Keys" }).click()
+  await page.getByPlaceholder("Search alias or key").fill("Agent")
+  await page.getByRole("button", { name: /Upstream accounts/ }).click()
+  await page.getByRole("button", { name: /Client keys/ }).click()
   await page.getByRole("button", { name: /Edit alias for Agent API Key/ }).click()
-  await page.locator('input[name^="key-alias-"]').last().fill("Agent API Key Mobile")
-  await page.getByRole("button", { name: /Save alias for Agent API Key/ }).click()
+  const aliasInput = page.getByRole("textbox", { name: /Alias for Agent API Key/ })
+  await aliasInput.fill("Agent API Key Mobile")
+  await aliasInput.press("Enter")
 
   await expect(page.getByText("Alias saved")).toBeVisible()
   await expectNoDocumentOverflow(page)
+
+  await page.getByRole("tab", { name: /Cost rates/ }).click()
+  await expect(page).toHaveURL(/tab=rates/)
+  await page.getByRole("button", { name: /^(Edit|Set rates) for / }).first().click()
+  const editor = page.getByRole("dialog")
+  await expect(editor.getByRole("button", { name: "Save rates" })).toBeVisible()
+  await expectNoDocumentOverflow(page)
+  await editor.getByRole("button", { name: "Close", exact: true }).last().click()
+  await expect(editor).toBeHidden()
 })
 
 test("login and operations remain usable on small screens", async ({ page }) => {

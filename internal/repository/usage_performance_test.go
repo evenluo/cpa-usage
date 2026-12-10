@@ -329,10 +329,6 @@ func assertUsagePerformanceBreakdownParity(t *testing.T, total int64, breakdown 
 
 func performanceInt64Pointer(value int64) *int64 { return &value }
 
-func performanceAccounting(quality string) entities.UsageAccounting {
-	return performanceAccountingWithOutput(quality, 30)
-}
-
 // performanceReasoningFreeAccounting reports all output as non-reasoning, the
 // only population where TTFT bounds the generation window for Output TPS.
 func performanceReasoningFreeAccounting(quality string, output int64) entities.UsageAccounting {

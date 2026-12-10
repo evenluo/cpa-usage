@@ -6,7 +6,7 @@ CPA Usage originally planned to add key-centric analytics in a dedicated backend
 
 ## Consequences
 
-- Stable keeper capabilities such as CPA queue consumption, SQLite persistence, pricing, events, auth, backup, and deployment remain inherited.
+- Stable keeper capabilities such as CPA queue consumption, SQLite persistence, pricing, events, auth, and deployment remain inherited.
 - Superseded: new Key Alias analytics are not owned by a separate backend module in the current implementation.
 - Superseded: product-facing analytics HTTP payload shape remains owned by `internal/api`; analytics read models are owned by `internal/repository`.
 - Key/model/time-bucket statistics should use SQL aggregation first; in-memory processing should only shape bounded result sets for the frontend.

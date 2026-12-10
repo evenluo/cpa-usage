@@ -26,14 +26,24 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      - name: Lockfile uses the public npm registry
+        run: |
+          if grep -nE '"resolved": "https://' web/package-lock.json | grep -v '"resolved": "https://registry.npmjs.org/'; then
+            echo "::error file=web/package-lock.json::resolved URLs must use https://registry.npmjs.org/"
+            exit 1
+          fi
+
       - name: Vulnerability scan (govulncheck)
         run: |
-          # Keep the scanner compatible with the Go version in go.mod.
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./cmd/... ./internal/...
 
       - name: Verify backend
         run: make verify-backend
+
+      - name: Compile CPA contract drift check
+        # The weekly cpa-contract workflow runs it; this only keeps it compiling.
+        run: go vet -tags cpacontract ./internal/service
 
       - name: Verify frontend
         run: make verify-frontend

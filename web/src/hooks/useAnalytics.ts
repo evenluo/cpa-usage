@@ -67,11 +67,13 @@ export function useAnalyticsHeatmap(
   range: TimeRange,
   granularity: TimeGranularity,
   provider: string,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: ["analytics", "heatmap", range, granularity, provider],
     queryFn: ({ signal }) =>
       apiFetch<AnalyticsHeatmapResponse>(buildAnalyticsHeatmapPath(range, granularity, provider), { signal }),
+    enabled,
     staleTime: 60_000,
     refetchInterval: () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {

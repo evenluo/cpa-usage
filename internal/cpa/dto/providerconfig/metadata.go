@@ -14,7 +14,7 @@ type ProviderMetadataConfig struct {
 	OpenAICompatibility []OpenAICompatibilityConfig `json:"openai-compatibility"`
 }
 
-// ProviderKeyConfig 是 gemini/claude/codex/vertex API key 配置的兼容归一化视图，支持 CPA 返回的多种 key 命名。
+// ProviderKeyConfig 是 gemini/claude/codex/vertex 单个 API key 的归一化视图；BaseURL 由 v8 分组填入，Name 不作为身份显示名。
 type ProviderKeyConfig struct {
 	APIKey    string
 	Prefix    string
@@ -30,42 +30,16 @@ func (p *ProviderKeyConfig) UnmarshalJSON(data []byte) error {
 	}
 	p.APIKey = firstString(raw, "apiKey", "api-key", "key")
 	p.Prefix = firstString(raw, "prefix")
-	p.Name = firstString(raw, "name")
-	p.BaseURL = firstString(raw, "base-url", "base_url", "baseURL")
 	p.AuthIndex = firstString(raw, "auth-index", "auth_index", "authIndex")
 	return nil
 }
 
-// OpenAICompatibilityConfig 是 openai-compatibility provider 配置的兼容归一化视图，不直接等同于 CPA 原始 JSON。
+// OpenAICompatibilityConfig 是一个 v8 openai-compatibility 分组的归一化视图，由 DecodeV8OpenAICompatibilityGroups 构造。
 type OpenAICompatibilityConfig struct {
 	Name          string
 	Prefix        string
 	BaseURL       string
 	APIKeyEntries []OpenAIApiKeyEntry
-}
-
-func (c *OpenAICompatibilityConfig) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("decode openai compatibility config: %w", err)
-	}
-	c.Name = firstString(raw, "name", "id")
-	c.Prefix = firstString(raw, "prefix")
-	c.BaseURL = firstString(raw, "base-url", "base_url", "baseURL")
-	c.APIKeyEntries = nil
-	for _, key := range []string{"apiKeyEntries", "api-key-entries", "api-keys"} {
-		value, ok := raw[key]
-		if !ok {
-			continue
-		}
-		entries, err := decodeOpenAIApiKeyEntries(value)
-		if err != nil {
-			return err
-		}
-		c.APIKeyEntries = entries
-		break
-	}
-	return nil
 }
 
 // OpenAIApiKeyEntry 是 openai-compatibility 中 api key entry 的兼容归一化视图，支持字符串和对象两种 CPA 返回形态。

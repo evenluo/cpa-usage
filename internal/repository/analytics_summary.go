@@ -2,69 +2,8 @@ package repository
 
 import (
 	"cpa-usage/internal/repository/dto"
-	"gorm.io/gorm"
-	"time"
 )
 
-func buildAnalyticsSummary(db *gorm.DB, filter dto.AnalyticsFilter) (dto.AnalyticsSummary, error) {
-	row, err := buildAnalyticsAggregateRow(db, filter, analyticsEventsAggregateSource())
-	if err != nil {
-		return dto.AnalyticsSummary{}, err
-	}
-
-	return mapAnalyticsSummary(row), nil
-}
-
-func analyticsPreviousPeriodFilter(filter dto.AnalyticsFilter) (dto.AnalyticsFilter, bool) {
-	if filter.StartTime == nil || filter.EndTime == nil {
-		return dto.AnalyticsFilter{}, false
-	}
-	start := filter.StartTime.UTC()
-	end := filter.EndTime.UTC()
-	if !end.After(start) {
-		return dto.AnalyticsFilter{}, false
-	}
-	duration := end.Sub(start) + time.Nanosecond
-	previousStart := start.Add(-duration)
-	previousEnd := start.Add(-time.Nanosecond)
-	previousFilter := filter
-	previousFilter.StartTime = &previousStart
-	previousFilter.EndTime = &previousEnd
-	return previousFilter, true
-}
-
-func mapAnalyticsComparison(current dto.AnalyticsSummary, previous dto.AnalyticsSummary) dto.AnalyticsComparison {
-	if previous.RequestCount <= 0 {
-		return dto.AnalyticsComparison{HasPreviousPeriod: false}
-	}
-	return dto.AnalyticsComparison{
-		HasPreviousPeriod:     true,
-		TotalCostChangePct:    analyticsCostPercentChange(current, previous),
-		TotalTokensChangePct:  analyticsPercentChange(float64(current.TotalTokens), float64(previous.TotalTokens)),
-		RequestCountChangePct: analyticsPercentChange(float64(current.RequestCount), float64(previous.RequestCount)),
-		SuccessRateChangePP:   analyticsPointChange(current.SuccessRate, previous.SuccessRate),
-	}
-}
-
-func analyticsCostPercentChange(current dto.AnalyticsSummary, previous dto.AnalyticsSummary) *float64 {
-	if current.CostStatus != dto.CostStatusAvailable || previous.CostStatus != dto.CostStatusAvailable {
-		return nil
-	}
-	return analyticsPercentChange(current.TotalCost, previous.TotalCost)
-}
-
-func analyticsPercentChange(current float64, previous float64) *float64 {
-	if previous == 0 {
-		return nil
-	}
-	change := ((current - previous) / previous) * 100
-	return &change
-}
-
-func analyticsPointChange(current float64, previous float64) *float64 {
-	change := current - previous
-	return &change
-}
 func mapAnalyticsSummary(row analyticsAggregateRow) dto.AnalyticsSummary {
 	summary := dto.AnalyticsSummary{
 		TotalCost:       row.TotalCost,
@@ -96,6 +35,7 @@ func mapAnalyticsSummary(row analyticsAggregateRow) dto.AnalyticsSummary {
 		summary.CostStatus == dto.CostStatusAvailable,
 	)
 	summary.Accounting = mapAnalyticsAccountingSummary(row)
+	summary.UpstreamCost = dto.AnalyticsUpstreamCost{TotalUSD: row.UpstreamCostUSD, Attempts: row.UpstreamCostAttempts}
 	return summary
 }
 

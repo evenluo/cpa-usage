@@ -4,28 +4,11 @@ import (
 	"cpa-usage/internal/entities"
 	"cpa-usage/internal/repository/dto"
 	"fmt"
-	"gorm.io/gorm"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
-
-func buildAnalyticsTrend(db *gorm.DB, filter dto.AnalyticsFilter) ([]dto.AnalyticsTrendPoint, error) {
-	bucketByDay := analyticsTrendBucketsByDay(filter)
-	rows, err := buildAnalyticsAggregateRowsByBucket(db, filter, analyticsEventsAggregateSource())
-	if err != nil {
-		return nil, err
-	}
-
-	trend := make([]dto.AnalyticsTrendPoint, 0, len(rows))
-	for _, row := range rows {
-		point, err := mapAnalyticsTrendPoint(row, bucketByDay)
-		if err != nil {
-			return nil, err
-		}
-		trend = append(trend, point)
-	}
-	return trend, nil
-}
 
 func analyticsEventsWithPricingQuery(db *gorm.DB, filter dto.AnalyticsFilter) *gorm.DB {
 	return usageEventsWithPricingQuery(db, filter.UsageTimeScope)

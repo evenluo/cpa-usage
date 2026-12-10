@@ -10,7 +10,9 @@ The authorized goal is to add sample-density performance charts while reducing r
 
 ## Stage 1: observe and control demand
 
-`GET /metrics` keeps its original fields and adds bounded aggregate measurements:
+> The public `GET /metrics` endpoint and the measurements below were removed in 2026-12 (see [ADR 0007](../adr/0007-public-metrics-endpoint.md)); this section is kept as history. Inbox backlog and processing counters now come from the `ingestion` block of `GET /api/v1/status`.
+
+`GET /metrics` kept its original fields and added bounded aggregate measurements:
 
 - `database.pool`: open/in-use connections and cumulative wait count/seconds from `sql.DBStats`.
 - `database.storage`: database and WAL byte sizes, with explicit availability. No paths are returned; an absent WAL is a real zero.
@@ -22,7 +24,7 @@ The production metrics above expose queueing and request duration. They do not c
 
 Queries propagate AbortSignal, retain a 60-second freshness/refresh cadence for foreground dashboard data, and refetch on focus only when stale. Existing explicit mutation invalidations remain authoritative. TanStack Query's default background interval behavior is retained; hidden tabs do not receive a newly invented timer system.
 
-`/usage/performance/providers` returns the complete fixed-24h provider catalog ranked by count then name. Its source planner uses valid hourly rollups and raw boundary hours without loading pricing or unrelated analytics. The selected provider remains stable on refresh. `/usage/model-mappings/summary` returns folded-card totals; expanded details use the existing endpoint and pin both summary and details to the summary's exact `window_end`. Closing the section restores the latest summary and disables detail fetching; reopening pins a new snapshot. Live Capacity starts identity reads when its section approaches the viewport and stays enabled after its first activation to preserve interactive refresh/task state.
+`/usage/performance/providers` returns the complete fixed-24h provider catalog ranked by count then name. Its source planner uses valid hourly rollups and raw boundary hours without loading pricing or unrelated analytics. The selected provider remains stable on refresh. `/usage/model-mappings/summary` returns folded-card totals; expanded details use the existing endpoint and pin both summary and details to the summary's exact `window_end`. Closing the section restores the latest summary and disables detail fetching; reopening pins a new snapshot. Live Capacity starts identity reads when its section approaches the viewport and stays enabled after its first activation to preserve interactive refresh/task state. The Intelligence page splits surfaces into Usage (selected window plus the fixed 30-day heatmap), Health (fixed 24h diagnostics) and Capacity (Live Capacity) tabs, kept in `?tab=`; only core analytics runs on every tab (it feeds the provider filter and Needs-attention rail), and every other query is disabled outside its tab, including the fixed refresh tick. After its first visit Live Capacity stays mounted but hidden so in-flight refresh tasks keep polling; its identity and observation reads have no interval. Leaving Health resets the expanded Model mappings snapshot.
 
 ## Stage 2: reduce database occupancy
 
@@ -32,13 +34,13 @@ Historical backfill aggregates with `INSERT ... SELECT ... GROUP BY` in SQLite i
 
 The processor may consume four consecutive full batches before yielding for the existing five-second interval. A short batch, warning or failure ends the burst. `BatchLimitReached` means the returned batch filled its limit, not proof that more rows exist. Pull behavior is unchanged.
 
-Cleanup checks actual SQLite freelist pages before VACUUM; a no-delete run can still reclaim previously freed pages. File-backed online backups open a dedicated temporary read-only source connection, releasing the application's one-connection pool for request and ingest work. This is solely a backup connection, not an API read pool. In-memory databases retain the supplied handle. Existing backup permissions, atomic completion, cancellation and restoration behavior remain covered.
+Cleanup checks actual SQLite freelist pages before VACUUM; a no-delete run can still reclaim previously freed pages.
 
 ## Reproducible evidence
 
 `make benchmark-performance-budget` is manual evidence, separate from CI and without hardware-dependent pass/fail timing thresholds. Run comparisons sequentially on the same idle host and unchanged fixture; fixture construction is outside timing.
 
-`TestPerformanceBudgetMixedWorkload` runs real HTTP handlers for analytics, exact performance and request evidence concurrently with durable inbox pull/process, a full-day backfill and an online backup. It asserts successful responses, raw/rollup count equality and a drained inbox. It starts no remote clients or background runners. The benchmark uses 32,768 valid canonical seed attempts, four 250-attempt ingestion batches, and three requests to each of three endpoints. Its nine-observation nearest-rank HTTP p95 is their maximum; DB wait is the sum across concurrent operations and can exceed elapsed time. B/op counts all concurrently running workload goroutines.
+`TestPerformanceBudgetMixedWorkload` runs real HTTP handlers for analytics, exact performance and request evidence concurrently with durable inbox pull/process, and a full-day backfill. It asserts successful responses, raw/rollup count equality and a drained inbox. It starts no remote clients or background runners. The benchmark uses 32,768 valid canonical seed attempts, four 250-attempt ingestion batches, and three requests to each of three endpoints. Its nine-observation nearest-rank HTTP p95 is their maximum; DB wait is the sum across concurrent operations and can exceed elapsed time. B/op counts all concurrently running workload goroutines.
 
 Local Apple M4 / Go darwin-arm64 / `GOMAXPROCS=1`, three independent `-benchtime=1x` runs, medians per column:
 

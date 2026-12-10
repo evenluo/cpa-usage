@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { formatCompact, formatDate } from "@/lib/format"
-import type { UsageEvent } from "@/types/api"
+import type { UpstreamAttemptCost, UsageEvent } from "@/types/api"
 import { ACCOUNTING_STATE_LABELS, getCanonicalTokenFields } from "@/features/usage-intelligence/view-model"
 
 interface RequestEvidenceEventProps {
@@ -57,8 +57,12 @@ function RequestEvidenceDetail({ event }: { event: UsageEvent }) {
     { label: "Status code", value: formatOptionalNumber(event.status_code), valueClassName: "text-xs tabular-nums" },
     { label: "Executor", value: event.executor_type || "-" },
     { label: "Reasoning effort", value: event.reasoning_effort || "-" },
+    { label: "Upstream model", value: formatResponseModel(event.model, facts.response_model), valueClassName: "font-mono text-[11px]" },
     { label: "Requested service tier", value: facts.request_service_tier ?? "-" },
+    { label: "Sent service tier", value: facts.effective_service_tier ?? "-" },
     { label: "Response service tier", value: facts.response_service_tier ?? "-" },
+    { label: "Upstream usage tier", value: facts.upstream_service_tier ?? "-" },
+    { label: "Upstream-reported cost", value: formatUpstreamCost(facts.upstream_cost), valueClassName: "text-xs tabular-nums" },
     { label: "Generate", value: formatOptionalBoolean(facts.generate) },
     { label: "Stream", value: formatOptionalBoolean(facts.stream) },
     { label: "TTFT", value: event.ttft_ms === null ? "-" : formatLatency(event.ttft_ms), valueClassName: "text-xs tabular-nums" },
@@ -70,6 +74,8 @@ function RequestEvidenceDetail({ event }: { event: UsageEvent }) {
       value: formatTokenCount(value),
       valueClassName: "text-xs tabular-nums",
     })),
+    { label: "Cache write 5m", value: formatTokenCount(accounting.input.cache_write_5m_tokens), valueClassName: "text-xs tabular-nums" },
+    { label: "Cache write 1h", value: formatTokenCount(accounting.input.cache_write_1h_tokens), valueClassName: "text-xs tabular-nums" },
   ]
 
   return (
@@ -85,6 +91,24 @@ function RequestEvidenceDetail({ event }: { event: UsageEvent }) {
       </dl>
     </div>
   )
+}
+
+export function formatResponseModel(model: string, responseModel: string | null): string {
+  if (!responseModel) return "-"
+  return responseModel.toLowerCase() === model.trim().toLowerCase() ? responseModel : `${responseModel} (differs from ${model || "requested"})`
+}
+
+function formatUSD(value: number): string {
+  return `$${value.toLocaleString("en", { maximumFractionDigits: 6, minimumFractionDigits: 2 })}`
+}
+
+export function formatUpstreamCost(cost: UpstreamAttemptCost | null | undefined): string {
+  if (!cost) return "-"
+  const parts: string[] = []
+  if (cost.cost_usd !== null) parts.push(formatUSD(cost.cost_usd))
+  if (cost.is_byok) parts.push("BYOK")
+  if (cost.upstream_inference_cost_usd !== null) parts.push(`provider billed ${formatUSD(cost.upstream_inference_cost_usd)} separately`)
+  return parts.length > 0 ? parts.join(" · ") : "-"
 }
 
 function formatOptionalBoolean(value: boolean | null | undefined): string {

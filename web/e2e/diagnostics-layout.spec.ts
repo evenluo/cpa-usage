@@ -107,7 +107,7 @@ for (const theme of ["light", "dark"]) {
         other_count: 0,
       }])),
     } }))
-    await page.goto("/")
+    await page.goto("/?tab=health")
     const performanceCard = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: "Attempt performance", exact: true }) })
     await expect(performanceCard.getByRole("img")).toHaveCount(5)
     await expect(performanceCard.getByRole("img").first()).toBeVisible()
@@ -176,7 +176,7 @@ for (const theme of ["light", "dark"]) {
 test("performance summary stays stable at intermediate widths with numeric TPS", async ({ page }) => {
   await installMockAPI(page)
   await page.route(/\/api\/v1\/usage\/performance(?:\?|$)/, (route) => route.fulfill({ json: performance }))
-  await page.goto("/")
+  await page.goto("/?tab=health")
   const card = page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: "Attempt performance", exact: true }) })
   await page.evaluate(() => document.fonts.ready)
   const controls = card.getByLabel("Performance metric", { exact: true })

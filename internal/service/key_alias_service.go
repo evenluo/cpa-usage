@@ -59,7 +59,6 @@ type KeyAliasProvider interface {
 	ListAliasesForUsageIdentities(context.Context, []entities.UsageIdentity) (map[UsageIdentityAliasKey]string, error)
 	ListAliasesForAPIKeyIdentities(context.Context, []string) (map[string]string, error)
 	ListAPIKeyAliasTargetsPage(context.Context, ListAPIKeyAliasTargetsRequest) (ListAPIKeyAliasTargetsResponse, error)
-	GetUsageIdentityAlias(context.Context, uint) (string, error)
 	SetUsageIdentityAlias(context.Context, uint, string) (string, error)
 	ClearUsageIdentityAlias(context.Context, uint) error
 	SetAPIKeyAlias(context.Context, string, string) (string, error)
@@ -119,24 +118,6 @@ func (s *keyAliasService) ListAPIKeyAliasTargetsPage(ctx context.Context, reques
 		items = append(items, mapAPIKeyAliasTarget(row))
 	}
 	return ListAPIKeyAliasTargetsResponse{Items: items, Total: total}, nil
-}
-
-func (s *keyAliasService) GetUsageIdentityAlias(ctx context.Context, id uint) (string, error) {
-	identity, err := repository.GetUsageIdentityByID(ctx, s.db, id)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", ErrUsageIdentityMissing
-		}
-		return "", err
-	}
-	alias, err := repository.GetKeyAlias(ctx, s.db, identity.AuthType, identity.Identity)
-	if err != nil {
-		if errors.Is(err, repository.ErrKeyAliasNotFound) {
-			return "", nil
-		}
-		return "", err
-	}
-	return alias.Alias, nil
 }
 
 func (s *keyAliasService) SetUsageIdentityAlias(ctx context.Context, id uint, alias string) (string, error) {

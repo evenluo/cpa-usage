@@ -7,27 +7,6 @@ import (
 	"cpa-usage/internal/repository/dto"
 )
 
-type analyticsSummaryResponse struct {
-	Range              string                     `json:"range"`
-	Granularity        string                     `json:"granularity"`
-	RangeStart         *time.Time                 `json:"range_start,omitempty"`
-	RangeEnd           *time.Time                 `json:"range_end,omitempty"`
-	PreviousRangeStart *time.Time                 `json:"previous_range_start,omitempty"`
-	PreviousRangeEnd   *time.Time                 `json:"previous_range_end,omitempty"`
-	Provider           string                     `json:"provider,omitempty"`
-	Timezone           string                     `json:"timezone"`
-	Summary            analyticsSummaryPayload    `json:"summary"`
-	Comparison         analyticsComparisonPayload `json:"comparison"`
-	Heatmap            analyticsHeatmapPayload    `json:"heatmap"`
-	Trend              []analyticsTrendPoint      `json:"trend"`
-	KeyAliases         []analyticsKeyAliasRow     `json:"key_alias_breakdown"`
-	APIKeys            []analyticsKeyAliasRow     `json:"api_key_breakdown"`
-	Models             []analyticsModelRow        `json:"model_distribution"`
-	Time               []analyticsTrendPoint      `json:"time_breakdown"`
-	Insights           []analyticsInsight         `json:"insights"`
-	Providers          []analyticsProviderOption  `json:"provider_options"`
-}
-
 type analyticsCoreResponse struct {
 	Range       string                    `json:"range"`
 	Granularity string                    `json:"granularity"`
@@ -73,6 +52,15 @@ type analyticsSummaryPayload struct {
 	CacheReadShareState   string                            `json:"cache_read_share_state"`
 	EstimatedCacheSavings *float64                          `json:"estimated_cache_savings,omitempty"`
 	Accounting            analyticsAccountingSummaryPayload `json:"accounting"`
+	UpstreamCost          analyticsUpstreamCostPayload      `json:"upstream_cost"`
+}
+
+// analyticsUpstreamCostPayload is the upstream-reported spend over the
+// attempts whose upstream returned a cost. It is separate from total_cost,
+// which stays the local rate-card estimate.
+type analyticsUpstreamCostPayload struct {
+	TotalUSD float64 `json:"total_usd"`
+	Attempts int64   `json:"attempts"`
 }
 
 type analyticsAccountingSummaryPayload struct {
@@ -212,14 +200,6 @@ type analyticsProviderOption struct {
 	CostStatus             string  `json:"cost_status"`
 }
 
-type analyticsComparisonPayload struct {
-	HasPreviousPeriod     bool     `json:"has_previous_period"`
-	TotalCostChangePct    *float64 `json:"total_cost_change_pct,omitempty"`
-	TotalTokensChangePct  *float64 `json:"total_tokens_change_pct,omitempty"`
-	RequestCountChangePct *float64 `json:"request_count_change_pct,omitempty"`
-	SuccessRateChangePP   *float64 `json:"success_rate_change_pp,omitempty"`
-}
-
 type analyticsHeatmapPayload struct {
 	Measure     string                `json:"measure"`
 	MaxTokens   int64                 `json:"max_tokens"`
@@ -278,48 +258,6 @@ func buildAnalyticsCoreResponse(filter analyticsFilter, snapshot *dto.AnalyticsS
 	return response
 }
 
-func buildAnalyticsSummaryResponse(filter analyticsFilter, snapshot *dto.AnalyticsSummarySnapshot) analyticsSummaryResponse {
-	response := analyticsSummaryResponse{
-		Range:       filter.Range,
-		Granularity: filter.Granularity,
-		RangeStart:  filter.StartTime,
-		RangeEnd:    filter.EndTime,
-		Provider:    filter.Provider,
-		Timezone:    time.Local.String(),
-		Summary:     emptyAnalyticsSummaryPayload(),
-		Trend:       []analyticsTrendPoint{},
-		Heatmap:     analyticsHeatmapPayload{Measure: "tokens", Rows: []analyticsHeatmapRow{}},
-		KeyAliases:  []analyticsKeyAliasRow{},
-		APIKeys:     []analyticsKeyAliasRow{},
-		Models:      []analyticsModelRow{},
-		Time:        []analyticsTrendPoint{},
-		Insights:    []analyticsInsight{},
-		Providers:   []analyticsProviderOption{},
-	}
-	if snapshot == nil {
-		return response
-	}
-	response.PreviousRangeStart = snapshot.PreviousRangeStart
-	response.PreviousRangeEnd = snapshot.PreviousRangeEnd
-	response.Summary = mapAnalyticsSummaryPayload(snapshot.Summary)
-	response.Comparison = analyticsComparisonPayload{
-		HasPreviousPeriod:     snapshot.Comparison.HasPreviousPeriod,
-		TotalCostChangePct:    snapshot.Comparison.TotalCostChangePct,
-		TotalTokensChangePct:  snapshot.Comparison.TotalTokensChangePct,
-		RequestCountChangePct: snapshot.Comparison.RequestCountChangePct,
-		SuccessRateChangePP:   snapshot.Comparison.SuccessRateChangePP,
-	}
-	response.Heatmap = mapAnalyticsHeatmap(snapshot.Heatmap)
-	response.Trend = mapAnalyticsTrendPoints(snapshot.Trend)
-	response.KeyAliases = mapAnalyticsKeyAliasRows(snapshot.KeyAliasBreakdown)
-	response.APIKeys = mapAnalyticsKeyAliasRows(snapshot.APIKeyBreakdown)
-	response.Models = mapAnalyticsModelRows(snapshot.ModelBreakdown)
-	response.Time = mapAnalyticsTrendPoints(snapshot.TimeBreakdown)
-	response.Insights = mapAnalyticsInsights(snapshot.Insights)
-	response.Providers = mapAnalyticsProviderOptions(snapshot.ProviderOptions)
-	return response
-}
-
 // emptyAnalyticsSummaryPayload marks local cost and canonical tokens unavailable when no observations exist.
 func emptyAnalyticsSummaryPayload() analyticsSummaryPayload {
 	return analyticsSummaryPayload{
@@ -350,6 +288,7 @@ func mapAnalyticsSummaryPayload(summary dto.AnalyticsSummary) analyticsSummaryPa
 		CacheReadShareState:   summary.CacheReadShareState,
 		EstimatedCacheSavings: summary.EstimatedCacheSavings,
 		Accounting:            mapAnalyticsAccountingSummaryPayload(summary.Accounting),
+		UpstreamCost:          analyticsUpstreamCostPayload{TotalUSD: summary.UpstreamCost.TotalUSD, Attempts: summary.UpstreamCost.Attempts},
 	}
 }
 

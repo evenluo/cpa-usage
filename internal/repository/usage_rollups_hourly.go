@@ -23,6 +23,7 @@ type hourlyUsageRollupKey struct {
 	AuthType       string
 	AuthIndex      string
 	APIKeyIdentity string
+	PricingTier    string
 }
 
 // RebuildUsageRollupsForEvents rebuilds every hourly bucket touched by the given raw events.
@@ -95,13 +96,15 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 	now := time.Now().UTC()
 	result := db.Exec(`
 		INSERT INTO usage_rollups_hourly (
-			bucket_start, provider, model, auth_type, auth_index, api_key_identity,
+			bucket_start, provider, model, auth_type, auth_index, api_key_identity, pricing_tier,
 			request_count, success_count, failure_count,
 			accounting_absent_attempts, accounting_valid_attempts,
 			accounting_valid_complete_attempts, accounting_valid_inconsistent_attempts,
 			accounting_valid_unclassified_attempts, canonical_complete_zero_attempts,
 			canonical_complete_prompt_tokens, canonical_complete_cache_read_tokens,
-			canonical_complete_output_tokens, canonical_total_tokens, canonical_input_tokens,
+			canonical_complete_output_tokens, canonical_complete_cache_write_tokens,
+			canonical_complete_cache_write_1h_tokens, upstream_cost_usd, upstream_cost_attempts,
+			canonical_total_tokens, canonical_input_tokens,
 			canonical_uncached_tokens, canonical_cache_read_tokens, canonical_cache_write_tokens,
 			canonical_output_tokens, canonical_non_reasoning_tokens, canonical_reasoning_tokens,
 			canonical_unclassified_tokens, total_latency_ms, latency_sample_count,
@@ -114,6 +117,7 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 			rollup_auth_type,
 			rollup_auth_index,
 			rollup_api_key_identity,
+			rollup_pricing_tier,
 			COUNT(*) AS request_count,
 			SUM(CASE WHEN failed THEN 0 ELSE 1 END) AS success_count,
 			SUM(CASE WHEN failed THEN 1 ELSE 0 END) AS failure_count,
@@ -133,6 +137,12 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 				THEN COALESCE(canonical_cache_read_tokens, 0) ELSE 0 END) AS canonical_complete_cache_read_tokens,
 			SUM(CASE WHEN accounting_state = 'valid' AND token_quality = 'complete'
 				THEN COALESCE(canonical_output_tokens, 0) ELSE 0 END) AS canonical_complete_output_tokens,
+			SUM(CASE WHEN accounting_state = 'valid' AND token_quality = 'complete'
+				THEN COALESCE(canonical_cache_write_tokens, 0) ELSE 0 END) AS canonical_complete_cache_write_tokens,
+			SUM(CASE WHEN accounting_state = 'valid' AND token_quality = 'complete'
+				THEN COALESCE(cache_write_1h_tokens, 0) ELSE 0 END) AS canonical_complete_cache_write_1h_tokens,
+			COALESCE(SUM(upstream_cost_usd), 0) AS upstream_cost_usd,
+			SUM(CASE WHEN upstream_cost_usd IS NOT NULL THEN 1 ELSE 0 END) AS upstream_cost_attempts,
 			SUM(CASE WHEN accounting_state = 'valid' THEN COALESCE(canonical_total_tokens, 0) ELSE 0 END) AS canonical_total_tokens,
 			SUM(CASE WHEN accounting_state = 'valid' THEN COALESCE(canonical_input_tokens, 0) ELSE 0 END) AS canonical_input_tokens,
 			SUM(CASE WHEN accounting_state = 'valid' THEN COALESCE(canonical_uncached_tokens, 0) ELSE 0 END) AS canonical_uncached_tokens,
@@ -159,11 +169,12 @@ func rebuildUsageRollupsForRangeWithSQL(db *gorm.DB, start time.Time, endExclusi
 					WHEN TRIM(auth_type, @trim_space) = 'apikey' AND substr(TRIM(source, @trim_space), 1, 3) = 'sk-' THEN TRIM(source, @trim_space)
 					ELSE ''
 				END AS rollup_api_key_identity,
+				`+pricingTierSQLExpression("usage_events")+` AS rollup_pricing_tier,
 				usage_events.*
 			FROM usage_events
 			WHERE timestamp >= @start AND timestamp < @end
 		) AS normalized_events
-		GROUP BY rollup_bucket_start, rollup_provider, rollup_model, rollup_auth_type, rollup_auth_index, rollup_api_key_identity
+		GROUP BY rollup_bucket_start, rollup_provider, rollup_model, rollup_auth_type, rollup_auth_index, rollup_api_key_identity, rollup_pricing_tier
 	`,
 		sql.Named("trim_space", sqliteTrimSpaceCharacters),
 		sql.Named("now", now),
@@ -191,36 +202,41 @@ func incrementUsageRollupsForEvents(db *gorm.DB, events []entities.UsageEvent) e
 		return nil
 	}
 	assignments := map[string]any{
-		"request_count":                          gorm.Expr("request_count + excluded.request_count"),
-		"success_count":                          gorm.Expr("success_count + excluded.success_count"),
-		"failure_count":                          gorm.Expr("failure_count + excluded.failure_count"),
-		"accounting_absent_attempts":             gorm.Expr("accounting_absent_attempts + excluded.accounting_absent_attempts"),
-		"accounting_valid_attempts":              gorm.Expr("accounting_valid_attempts + excluded.accounting_valid_attempts"),
-		"accounting_valid_complete_attempts":     gorm.Expr("accounting_valid_complete_attempts + excluded.accounting_valid_complete_attempts"),
-		"accounting_valid_inconsistent_attempts": gorm.Expr("accounting_valid_inconsistent_attempts + excluded.accounting_valid_inconsistent_attempts"),
-		"accounting_valid_unclassified_attempts": gorm.Expr("accounting_valid_unclassified_attempts + excluded.accounting_valid_unclassified_attempts"),
-		"canonical_complete_zero_attempts":       gorm.Expr("canonical_complete_zero_attempts + excluded.canonical_complete_zero_attempts"),
-		"canonical_complete_prompt_tokens":       gorm.Expr("canonical_complete_prompt_tokens + excluded.canonical_complete_prompt_tokens"),
-		"canonical_complete_cache_read_tokens":   gorm.Expr("canonical_complete_cache_read_tokens + excluded.canonical_complete_cache_read_tokens"),
-		"canonical_complete_output_tokens":       gorm.Expr("canonical_complete_output_tokens + excluded.canonical_complete_output_tokens"),
-		"canonical_total_tokens":                 gorm.Expr("canonical_total_tokens + excluded.canonical_total_tokens"),
-		"canonical_input_tokens":                 gorm.Expr("canonical_input_tokens + excluded.canonical_input_tokens"),
-		"canonical_uncached_tokens":              gorm.Expr("canonical_uncached_tokens + excluded.canonical_uncached_tokens"),
-		"canonical_cache_read_tokens":            gorm.Expr("canonical_cache_read_tokens + excluded.canonical_cache_read_tokens"),
-		"canonical_cache_write_tokens":           gorm.Expr("canonical_cache_write_tokens + excluded.canonical_cache_write_tokens"),
-		"canonical_output_tokens":                gorm.Expr("canonical_output_tokens + excluded.canonical_output_tokens"),
-		"canonical_non_reasoning_tokens":         gorm.Expr("canonical_non_reasoning_tokens + excluded.canonical_non_reasoning_tokens"),
-		"canonical_reasoning_tokens":             gorm.Expr("canonical_reasoning_tokens + excluded.canonical_reasoning_tokens"),
-		"canonical_unclassified_tokens":          gorm.Expr("canonical_unclassified_tokens + excluded.canonical_unclassified_tokens"),
-		"total_latency_ms":                       gorm.Expr("total_latency_ms + excluded.total_latency_ms"),
-		"latency_sample_count":                   gorm.Expr("latency_sample_count + excluded.latency_sample_count"),
-		"last_event_at":                          gorm.Expr("MAX(last_event_at, excluded.last_event_at)"),
-		"updated_at":                             gorm.Expr("excluded.updated_at"),
+		"request_count":                            gorm.Expr("request_count + excluded.request_count"),
+		"success_count":                            gorm.Expr("success_count + excluded.success_count"),
+		"failure_count":                            gorm.Expr("failure_count + excluded.failure_count"),
+		"accounting_absent_attempts":               gorm.Expr("accounting_absent_attempts + excluded.accounting_absent_attempts"),
+		"accounting_valid_attempts":                gorm.Expr("accounting_valid_attempts + excluded.accounting_valid_attempts"),
+		"accounting_valid_complete_attempts":       gorm.Expr("accounting_valid_complete_attempts + excluded.accounting_valid_complete_attempts"),
+		"accounting_valid_inconsistent_attempts":   gorm.Expr("accounting_valid_inconsistent_attempts + excluded.accounting_valid_inconsistent_attempts"),
+		"accounting_valid_unclassified_attempts":   gorm.Expr("accounting_valid_unclassified_attempts + excluded.accounting_valid_unclassified_attempts"),
+		"canonical_complete_zero_attempts":         gorm.Expr("canonical_complete_zero_attempts + excluded.canonical_complete_zero_attempts"),
+		"canonical_complete_prompt_tokens":         gorm.Expr("canonical_complete_prompt_tokens + excluded.canonical_complete_prompt_tokens"),
+		"canonical_complete_cache_read_tokens":     gorm.Expr("canonical_complete_cache_read_tokens + excluded.canonical_complete_cache_read_tokens"),
+		"canonical_complete_output_tokens":         gorm.Expr("canonical_complete_output_tokens + excluded.canonical_complete_output_tokens"),
+		"canonical_complete_cache_write_tokens":    gorm.Expr("canonical_complete_cache_write_tokens + excluded.canonical_complete_cache_write_tokens"),
+		"canonical_complete_cache_write_1h_tokens": gorm.Expr("canonical_complete_cache_write_1h_tokens + excluded.canonical_complete_cache_write_1h_tokens"),
+		"upstream_cost_usd":                        gorm.Expr("upstream_cost_usd + excluded.upstream_cost_usd"),
+		"upstream_cost_attempts":                   gorm.Expr("upstream_cost_attempts + excluded.upstream_cost_attempts"),
+		"canonical_total_tokens":                   gorm.Expr("canonical_total_tokens + excluded.canonical_total_tokens"),
+		"canonical_input_tokens":                   gorm.Expr("canonical_input_tokens + excluded.canonical_input_tokens"),
+		"canonical_uncached_tokens":                gorm.Expr("canonical_uncached_tokens + excluded.canonical_uncached_tokens"),
+		"canonical_cache_read_tokens":              gorm.Expr("canonical_cache_read_tokens + excluded.canonical_cache_read_tokens"),
+		"canonical_cache_write_tokens":             gorm.Expr("canonical_cache_write_tokens + excluded.canonical_cache_write_tokens"),
+		"canonical_output_tokens":                  gorm.Expr("canonical_output_tokens + excluded.canonical_output_tokens"),
+		"canonical_non_reasoning_tokens":           gorm.Expr("canonical_non_reasoning_tokens + excluded.canonical_non_reasoning_tokens"),
+		"canonical_reasoning_tokens":               gorm.Expr("canonical_reasoning_tokens + excluded.canonical_reasoning_tokens"),
+		"canonical_unclassified_tokens":            gorm.Expr("canonical_unclassified_tokens + excluded.canonical_unclassified_tokens"),
+		"total_latency_ms":                         gorm.Expr("total_latency_ms + excluded.total_latency_ms"),
+		"latency_sample_count":                     gorm.Expr("latency_sample_count + excluded.latency_sample_count"),
+		"last_event_at":                            gorm.Expr("MAX(last_event_at, excluded.last_event_at)"),
+		"updated_at":                               gorm.Expr("excluded.updated_at"),
 	}
 	conflict := clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "bucket_start"}, {Name: "provider"}, {Name: "model"},
 			{Name: "auth_type"}, {Name: "auth_index"}, {Name: "api_key_identity"},
+			{Name: "pricing_tier"},
 		},
 		DoUpdates: clause.Assignments(assignments),
 	}
@@ -265,6 +281,7 @@ func buildUsageRollupsForBuckets(bucketList []time.Time, events []entities.Usage
 			AuthType:       strings.TrimSpace(event.AuthType),
 			AuthIndex:      strings.TrimSpace(event.AuthIndex),
 			APIKeyIdentity: usageEventAPIKeyIdentity(event),
+			PricingTier:    UsageEventPricingTier(event),
 		}
 		rollup := rollupsByKey[key]
 		if rollup == nil {
@@ -275,6 +292,7 @@ func buildUsageRollupsForBuckets(bucketList []time.Time, events []entities.Usage
 				AuthType:       key.AuthType,
 				AuthIndex:      key.AuthIndex,
 				APIKeyIdentity: key.APIKeyIdentity,
+				PricingTier:    key.PricingTier,
 			}
 			rollupsByKey[key] = rollup
 		}
@@ -325,6 +343,10 @@ func applyUsageEventToHourlyRollup(rollup *entities.UsageRollupHourly, event ent
 		rollup.SuccessCount++
 	}
 	applyUsageAccountingToHourlyRollup(rollup, event)
+	if event.UpstreamCostUSD != nil {
+		rollup.UpstreamCostUSD += *event.UpstreamCostUSD
+		rollup.UpstreamCostAttempts++
+	}
 	if event.LatencyMS > 0 {
 		rollup.TotalLatencyMS += event.LatencyMS
 		rollup.LatencySampleCount++
@@ -350,6 +372,8 @@ func applyUsageAccountingToHourlyRollup(rollup *entities.UsageRollupHourly, even
 			rollup.CanonicalCompletePromptTokens += promptTokens
 			rollup.CanonicalCompleteCacheReadTokens += cacheReadTokens
 			rollup.CanonicalCompleteOutputTokens += outputTokens
+			rollup.CanonicalCompleteCacheWriteTokens += optionalInt64Value(event.CanonicalCacheWriteTokens)
+			rollup.CanonicalCompleteCacheWrite1hTokens += optionalInt64Value(event.CacheWrite1hTokens)
 			if promptTokens == 0 && cacheReadTokens == 0 && outputTokens == 0 {
 				rollup.CanonicalCompleteZeroAttempts++
 			}

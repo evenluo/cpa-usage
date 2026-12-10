@@ -93,6 +93,7 @@ for (const theme of ["light", "dark"]) {
     await metric.getByRole("button", { name: "Tokens", exact: true }).click()
     await page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: /^Activity Heatmap/ }) }).screenshot({ path: testInfo.outputPath(`heatmap-${theme}.png`) })
 
+    await page.getByRole("tab", { name: /Health/ }).click()
     await page.getByText("Failure breakdown", { exact: true }).click()
     await expect(page.getByRole("link", { name: "Inspect HTTP 429 failures" })).toContainText("66.7%")
     await page.locator(".rounded-xl").filter({ has: page.getByRole("heading", { name: "Attempt Health", exact: true }) }).screenshot({ path: testInfo.outputPath(`failures-${theme}.png`) })

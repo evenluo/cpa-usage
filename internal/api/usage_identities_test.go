@@ -39,6 +39,9 @@ func (s usageIdentitiesStub) ListActiveUsageIdentitiesPage(_ context.Context, re
 	if s.pagedActiveItems != nil || s.pagedActiveTotal != 0 {
 		return s.pagedActiveItems, s.pagedActiveTotal, s.err
 	}
+	if s.activeItems != nil {
+		return s.activeItems, int64(len(s.activeItems)), s.err
+	}
 	return s.items, int64(len(s.items)), s.err
 }
 
@@ -51,7 +54,6 @@ type keyAliasStub struct {
 	setID          uint
 	setAlias       string
 	clearID        uint
-	getID          uint
 	setAPIKeyID    string
 	setAPIKeyAlias string
 	clearAPIKeyID  string
@@ -78,10 +80,6 @@ func (s *keyAliasStub) ListAliasesForAPIKeyIdentities(_ context.Context, identit
 		}
 	}
 	return result, s.err
-}
-
-func (s *keyAliasStub) GetUsageIdentityAlias(context.Context, uint) (string, error) {
-	return "Agent Research", s.err
 }
 
 func (s *keyAliasStub) ListAPIKeyAliasTargetsPage(_ context.Context, request service.ListAPIKeyAliasTargetsRequest) (service.ListAPIKeyAliasTargetsResponse, error) {
@@ -193,7 +191,7 @@ func TestUsageIdentitiesRouteReturnsMetadataStatsAndActiveRows(t *testing.T) {
 		items:       []entities.UsageIdentity{activeIdentity, deletedIdentity},
 		activeItems: []entities.UsageIdentity{activeIdentity},
 	}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -261,7 +259,7 @@ func TestUsageIdentitiesRouteReturnsAuthRenewalSnapshot(t *testing.T) {
 			RefreshError: &entities.AuthRefreshErrorObservation{Code: "invalid_grant", HTTPStatus: 400},
 		},
 	}}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -283,7 +281,7 @@ func TestUsageIdentitiesRoutePreservesMissingAvailabilityEvidence(t *testing.T) 
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: usageIdentitiesStub{activeItems: []entities.UsageIdentity{{
 		ID: 1, Name: "Disk-only auth file", AuthType: entities.UsageIdentityAuthTypeAuthFile, AuthTypeName: "oauth", Identity: "auth-disk", Type: "codex", Provider: "Codex",
 	}}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -399,7 +397,7 @@ func TestUsageIdentitiesPageRouteMatchesContractFixture(t *testing.T) {
 	assertJSONMatchesContractFixture(t, resp.Body.Bytes(), "usage_identities_page.json")
 }
 
-func TestUsageIdentityAliasRoutesSetReadAndClear(t *testing.T) {
+func TestUsageIdentityAliasRoutesSetAndClear(t *testing.T) {
 	aliasProvider := &keyAliasStub{}
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{KeyAlias: aliasProvider})
 
@@ -412,13 +410,6 @@ func TestUsageIdentityAliasRoutesSetReadAndClear(t *testing.T) {
 	}
 	if aliasProvider.setID != 42 || aliasProvider.setAlias != " Agent Research " || !contains(putResp.Body.String(), `"alias":"Agent Research"`) {
 		t.Fatalf("expected set alias call and response, got id=%d alias=%q body=%s", aliasProvider.setID, aliasProvider.setAlias, putResp.Body.String())
-	}
-
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/42/alias", nil)
-	getResp := httptest.NewRecorder()
-	router.ServeHTTP(getResp, getReq)
-	if getResp.Code != http.StatusOK || !contains(getResp.Body.String(), `"alias":"Agent Research"`) {
-		t.Fatalf("expected GET alias response, got %d: %s", getResp.Code, getResp.Body.String())
 	}
 
 	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/v1/usage/identities/42/alias", nil)
@@ -606,7 +597,7 @@ func TestUsageIdentitiesRouteDoesNotReturnUnpublishedMetadataFields(t *testing.T
 		ActiveUntil:  &activeUntil,
 		PlanType:     &planType,
 	}}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -718,7 +709,7 @@ func TestUsageIdentitiesRouteReturnsProviderDisplayName(t *testing.T) {
 		Type:         "openai",
 		Provider:     "OpenAI",
 	}}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -741,7 +732,7 @@ func TestUsageIdentitiesRouteMasksAIProviderIdentity(t *testing.T) {
 	router := NewRouter(nil, nil, nil, nil, AuthConfig{}, nil, "", OptionalProviders{UsageIdentity: usageIdentitiesStub{items: []entities.UsageIdentity{
 		{ID: 1, Name: "Provider Name", Prefix: "Team Prefix", AuthType: entities.UsageIdentityAuthTypeAIProvider, AuthTypeName: "apikey", Identity: rawLookupKey, Type: "openai", Provider: "OpenAI"},
 	}}})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/identities/page", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)

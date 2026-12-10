@@ -9,7 +9,7 @@ Current SoT: this file
 
 CPA Usage is a human-readable usage dashboard on top of CPA usage data. The product helps operators understand aggregate usage, cost, request health, time patterns, and supporting request evidence without turning the repository into a general CPA administration console.
 
-The repository inherits the CPA usage keeper backend foundation for CPA queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, backup, update checks, and Docker-friendly deployment. Changes must preserve that foundation unless an issue, PRD, or ADR explicitly changes the boundary.
+The repository inherits the CPA usage keeper backend foundation for CPA queue consumption, SQLite persistence, migrations, pricing semantics, auth/session, and Docker-friendly deployment. Changes must preserve that foundation unless an issue, PRD, or ADR explicitly changes the boundary.
 
 ## Domain Doc Reading Order
 
@@ -28,7 +28,7 @@ Do not add fallback behavior, compatibility branches, old-path support, or defen
 
 When a change affects externally observable behavior, explicitly state the compatibility decision:
 
-- Compatible: existing API contracts, SQLite data semantics, CPA queue behavior, pricing semantics, auth/session behavior, backup behavior, update checks, Docker deployment, and frontend navigation continue to work as before.
+- Compatible: existing API contracts, SQLite data semantics, CPA queue behavior, pricing semantics, auth/session behavior, Docker deployment, and frontend navigation continue to work as before.
 - Incompatible: the affected behavior changes intentionally, and the PR explains the impacted users, operators, or automation.
 - Pending confirmation: the impact cannot be proven from the repository alone, and the PR states the exact unknown.
 
@@ -51,10 +51,9 @@ Use the right documentation layer:
 - `docs/project/`: repository-wide project contract and layout ownership.
 - `docs/design/`: current product or implementation designs that are narrower than an ADR.
 - `docs/deploy/`: deployment runbooks and environment-specific operational guidance.
-- `docs/prd/`: PRD artifacts and product planning history.
 - `docs/agents/`: AI workflow and issue-tracker instructions.
 
-Historical evidence can remain in design, PRD, deploy, or verification reports, but it must not override a current SoT document. If current facts move, update the SoT and leave old reports as dated evidence.
+Historical evidence can remain in design, deploy, or verification reports, but it must not override a current SoT document. If current facts move, update the SoT and leave old reports as dated evidence.
 
 ## Verification Policy
 
@@ -81,6 +80,7 @@ Do not run full runtime verification for docs-only changes unless the change als
 - Auth-file model support uses one protected, explicit selected-scope read. Its request-scoped fan-out is bounded and leaves failures visible; it does not add persisted model state, a catalog worker, automatic retry, or page-load provider calls.
 - `cmd/server` and `internal/app` own the bounded process lifecycle from SIGINT/SIGTERM through HTTP drain, background-runner cancellation and wait, then database and log closure.
 - [ADR 0008](../adr/0008-redis-inbox-replay-and-loss-window.md) owns the destructive Redis pop, deterministic inbox replay, and explicit pop-to-SQLite loss-window contract.
+- [ADR 0010](../adr/0010-subscribe-first-usage-ingest.md) owns subscribe-first usage ingest with LPOP backfill, the CPA queue retention recommendation (3600 s), and the CPA errors-channel subscription.
 - [Dokploy release chain](../deploy/dokploy-release.md) owns canonical pre-mutation Compose verification, exact converted-image readback, correlated terminal deployment proof, and deployed `/usage/healthz` proof. Static-only Compose validation is supporting evidence, not the release gate.
 
 ## Shared Contribution Invariants

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import analyticsSummary from "../src/test/contracts/analytics_summary.json" with { type: "json" }
+import analyticsDashboard from "../src/test/contracts/analytics_dashboard.json" with { type: "json" }
 import apiKeyAliasTargets from "../src/test/contracts/api_key_alias_targets_page.json" with { type: "json" }
 import usageFailureDistribution from "../src/test/contracts/usage_failure_distribution.json" with { type: "json" }
 import usageIdentities from "../src/test/contracts/usage_identities_page.json" with { type: "json" }
@@ -8,7 +8,7 @@ import usageModelMappings from "../src/test/contracts/usage_model_mappings.json"
 export const usagePerformanceProviders = {
   window_start: usageModelMappings.window_start,
   window_end: usageModelMappings.window_end,
-  provider_options: analyticsSummary.provider_options,
+  provider_options: analyticsDashboard.provider_options,
 }
 
 export const usageModelMappingsSummary = {
@@ -28,17 +28,15 @@ export const statusPayload = {
   last_run_at: "2026-05-18T09:30:00Z",
   timezone: "Asia/Shanghai",
   version: "e2e",
-}
-
-export const metricsPayload = {
-  uptime_seconds: 3_600,
-  poller_running: true,
-  poller_sync_running: false,
-  redis_inbox_pending: 2,
-  redis_events_processed_total: 25,
-  redis_events_processed_batches_total: 2,
-  redis_events_last_processed_at: "2026-09-07T01:02:03Z",
-  redis_events_processing_rate_per_minute: 12.5,
+  ingestion: {
+    usage_subscription_state: "subscribed",
+    errors_subscription_state: "subscribed",
+    redis_inbox_pending: 2,
+    redis_events_processed_total: 25,
+    redis_events_processed_batches_total: 2,
+    redis_events_last_processed_at: "2026-09-07T01:02:03Z",
+    redis_events_processing_rate_per_minute: 12.5,
+  },
 }
 
 export const usageOverviewPayload = {
@@ -78,20 +76,24 @@ export const usageEvents = Array.from({ length: 11 }, (_, index) => ({
       stream: index === 0 ? true : null,
       request_service_tier: null,
       response_service_tier: null,
+      effective_service_tier: null,
+      upstream_service_tier: null,
+      response_model: null,
+      upstream_cost: null,
       output_tps: index === 0 ? 48.33358094488189 : null,
       end_to_end_output_tps: index === 0 ? 45.94022122852436 : null,
       accounting: index === 0 ? {
         state: "valid",
         quality: "complete",
         total_tokens: 105_091,
-        input: { total_tokens: 104_115, uncached_tokens: 104_095, cache_read_tokens: 20, cache_write_tokens: 0 },
+        input: { total_tokens: 104_115, uncached_tokens: 104_095, cache_read_tokens: 20, cache_write_tokens: 0, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
         output: { total_tokens: 976, non_reasoning_tokens: 976, reasoning_tokens: 0 },
         unclassified_tokens: 0,
       } : {
         state: "absent",
         quality: null,
         total_tokens: null,
-        input: { total_tokens: null, uncached_tokens: null, cache_read_tokens: null, cache_write_tokens: null },
+        input: { total_tokens: null, uncached_tokens: null, cache_read_tokens: null, cache_write_tokens: null, cache_write_5m_tokens: null, cache_write_1h_tokens: null },
         output: { total_tokens: null, non_reasoning_tokens: null, reasoning_tokens: null },
         unclassified_tokens: null,
       },
@@ -182,6 +184,10 @@ const pricingPayload = {
       prompt_price_per_1m: 1,
       completion_price_per_1m: 2,
       cache_price_per_1m: 0.5,
+      cache_write_price_per_1m: null,
+      cache_write_1h_price_per_1m: null,
+      priority: { prompt_price_per_1m: null, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
+      flex: { prompt_price_per_1m: null, completion_price_per_1m: null, cache_price_per_1m: null, cache_write_price_per_1m: null },
     },
   ],
 }
@@ -308,11 +314,11 @@ const modelSupportPayload = {
   limits: { max_accounts: 12, max_concurrency: 4, timeout_seconds: 15, max_upstream_requests: 36 },
 }
 
-const dashboardAnalyticsSummary = {
-  ...analyticsSummary,
+const dashboardAnalyticsFixture = {
+  ...analyticsDashboard,
   trend: [
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-11",
       bucket_start: "2026-05-11T00:00:00Z",
       bucket_end: "2026-05-12T00:00:00Z",
@@ -325,7 +331,7 @@ const dashboardAnalyticsSummary = {
       request_count: 1,
     },
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-12",
       bucket_start: "2026-05-12T00:00:00Z",
       bucket_end: "2026-05-13T00:00:00Z",
@@ -339,7 +345,7 @@ const dashboardAnalyticsSummary = {
       request_count: 1,
     },
     {
-      ...analyticsSummary.trend[0],
+      ...analyticsDashboard.trend[0],
       label: "2026-05-13",
       bucket_start: "2026-05-13T00:00:00Z",
       bucket_end: "2026-05-14T00:00:00Z",
@@ -355,7 +361,7 @@ const dashboardAnalyticsSummary = {
   ],
 }
 
-export const { comparison: _comparison, heatmap, previous_range_start: _previousRangeStart, previous_range_end: _previousRangeEnd, ...dashboardAnalyticsCore } = dashboardAnalyticsSummary
+export const { heatmap, ...dashboardAnalyticsCore } = dashboardAnalyticsFixture
 
 export interface RecordedAPIRequest {
   path: string
@@ -375,9 +381,6 @@ export interface MockAPIOptions {
 }
 
 export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
-  await page.route("**/metrics", async (route) => {
-    await route.fulfill({ json: metricsPayload })
-  })
 
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
@@ -399,10 +402,6 @@ export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
       await route.fulfill({ json: statusPayload })
       return
     }
-    if (path === "/analytics/summary") {
-      await route.fulfill({ json: dashboardAnalyticsSummary })
-      return
-    }
     if (path === "/analytics/core") {
       if (options.analyticsCore) {
         await route.fulfill({ json: options.analyticsCore(url) })
@@ -413,10 +412,6 @@ export async function installMockAPI(page: Page, options: MockAPIOptions = {}) {
     }
     if (path === "/analytics/heatmap") {
       await route.fulfill({ json: options.analyticsHeatmap ? options.analyticsHeatmap(url) : { ...dashboardAnalyticsCore, heatmap } })
-      return
-    }
-    if (path === "/usage/overview") {
-      await route.fulfill({ json: usageOverviewPayload })
       return
     }
     if (path === "/usage/request-health") {

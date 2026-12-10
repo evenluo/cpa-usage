@@ -58,24 +58,8 @@ func TestNewWithConfigBuildsRedisDrainAndRouter(t *testing.T) {
 	if app.LogCloser == nil {
 		t.Fatal("expected log closer to be initialized")
 	}
-	if app.BackupMaintenance == nil {
-		t.Fatal("expected database backup runner to be initialized")
-	}
 	if app.MetadataSync == nil {
 		t.Fatal("expected metadata sync runner to be initialized")
-	}
-}
-
-func TestNewWithConfigSkipsBackupRunnerWhenDisabled(t *testing.T) {
-	cfg := testAppConfig(t)
-	cfg.BackupEnabled = false
-	app, err := NewWithConfig(cfg)
-	if err != nil {
-		t.Fatalf("NewWithConfig returned error: %v", err)
-	}
-	defer app.Close()
-	if app.BackupMaintenance != nil {
-		t.Fatal("expected database backup runner to be skipped when backups are disabled")
 	}
 }
 
@@ -140,7 +124,6 @@ func TestRunStartsPollerAndMaintenanceIndependently(t *testing.T) {
 	pollerStarted := make(chan struct{})
 	maintenanceStarted := make(chan struct{})
 	metadataStarted := make(chan struct{})
-	backupStarted := make(chan struct{})
 	maintenance := NewStorageCleanupRunner(&maintenanceSyncStub{})
 	maintenance.sleep = func(context.Context, time.Duration) bool {
 		close(maintenanceStarted)
@@ -151,19 +134,13 @@ func TestRunStartsPollerAndMaintenanceIndependently(t *testing.T) {
 		close(metadataStarted)
 		return false
 	}
-	backupRunner := NewDatabaseBackupRunner(&databaseBackupWriterStub{}, nil, time.Second, 0)
-	backupRunner.sleep = func(context.Context, time.Duration) bool {
-		close(backupStarted)
-		return false
-	}
 	app := &App{
-		Config:            &cfg,
-		Router:            gin.New(),
-		shutdownTimeout:   time.Second,
-		Poller:            &appRunStub{started: pollerStarted},
-		Maintenance:       maintenance,
-		MetadataSync:      metadataRunner,
-		BackupMaintenance: backupRunner,
+		Config:          &cfg,
+		Router:          gin.New(),
+		shutdownTimeout: time.Second,
+		Poller:          &appRunStub{started: pollerStarted},
+		Maintenance:     maintenance,
+		MetadataSync:    metadataRunner,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -183,11 +160,6 @@ func TestRunStartsPollerAndMaintenanceIndependently(t *testing.T) {
 	case <-metadataStarted:
 	case <-time.After(time.Second):
 		t.Fatal("expected metadata sync runner to start")
-	}
-	select {
-	case <-backupStarted:
-	case <-time.After(time.Second):
-		t.Fatal("expected database backup runner to start")
 	}
 	cancel()
 	if err := <-runDone; err != nil {
@@ -211,35 +183,35 @@ func TestRunRejectsNilContext(t *testing.T) {
 func TestRunCancelsBackgroundTasksWhenContextStops(t *testing.T) {
 	cfg := testAppConfig(t)
 	cfg.AppPort = "0"
-	backupStarted := make(chan struct{})
-	backupCanceled := make(chan struct{})
-	backupRunner := NewDatabaseBackupRunner(&databaseBackupWriterStub{}, nil, time.Second, 0)
-	backupRunner.sleep = func(ctx context.Context, _ time.Duration) bool {
-		close(backupStarted)
+	runnerStarted := make(chan struct{})
+	runnerCanceled := make(chan struct{})
+	metadataRunner := NewMetadataSyncRunner(&metadataSyncStub{}, time.Second)
+	metadataRunner.sleep = func(ctx context.Context, _ time.Duration) bool {
+		close(runnerStarted)
 		<-ctx.Done()
-		close(backupCanceled)
+		close(runnerCanceled)
 		return false
 	}
 	app := &App{
-		Config:            &cfg,
-		Router:            gin.New(),
-		shutdownTimeout:   time.Second,
-		BackupMaintenance: backupRunner,
+		Config:          &cfg,
+		Router:          gin.New(),
+		shutdownTimeout: time.Second,
+		MetadataSync:    metadataRunner,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- app.Run(ctx) }()
 	select {
-	case <-backupStarted:
+	case <-runnerStarted:
 	case <-time.After(time.Second):
-		t.Fatal("expected database backup runner to start")
+		t.Fatal("expected metadata sync runner to start")
 	}
 	cancel()
 	select {
-	case <-backupCanceled:
+	case <-runnerCanceled:
 	case <-time.After(time.Second):
-		t.Fatal("expected database backup runner context to be canceled")
+		t.Fatal("expected metadata sync runner context to be canceled")
 	}
 	if err := <-runDone; err != nil {
 		t.Fatalf("Run returned error: %v", err)
@@ -460,7 +432,6 @@ func TestRunWaitsForBackgroundOwnerBeforeDatabaseAndLogClose(t *testing.T) {
 	application.Poller = runner
 	application.Maintenance = nil
 	application.MetadataSync = nil
-	application.BackupMaintenance = nil
 	application.RollupBackfill = nil
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -816,9 +787,6 @@ func testAppConfig(t *testing.T) config.Config {
 		RedisQueueErrorBackoff: 10 * time.Second,
 		MetadataSyncInterval:   30 * time.Second,
 		SQLitePath:             t.TempDir() + "/app.db",
-		BackupEnabled:          true,
-		BackupDir:              t.TempDir() + "/backups",
-		BackupRetentionDays:    7,
 		RequestTimeout:         5 * time.Second,
 		LogLevel:               "info",
 		LogFileEnabled:         false,

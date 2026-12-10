@@ -30,7 +30,7 @@ Compatibility change (2026-09-10): quota check and refresh intentionally stop re
 
 `POST /api/v1/quota/observations` replaces `POST /api/v1/quota/cache`. It accepts `auth_indexes` and `limit` and returns `items`, each with `id`, normalized `quota` rows and required `observedAt`.
 
-`POST /api/v1/quota/check` returns the same timestamped successful observation. Refresh-task polling returns that observation in `quota` upon completion. `cachedAt` and `expiresAt` are removed; task responses do not duplicate the observation timestamp at the top level. The old cache route and fields have no aliases or dual-read support. Backend and frontend must be released together.
+Refresh-task polling returns that observation in `quota` upon completion. `cachedAt` and `expiresAt` are removed; task responses do not duplicate the observation timestamp at the top level. The old cache route and fields have no aliases or dual-read support. Backend and frontend must be released together.
 
 Existing passive snapshots retain their source timestamps. Manual results already lost from the previous process-memory cache cannot be reconstructed and are not assigned fabricated timestamps; the next successful explicit check creates their retained observation. The change requires a forward SQLite migration and no production data reset.
 

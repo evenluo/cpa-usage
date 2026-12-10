@@ -7,6 +7,7 @@ import (
 
 	"cpa-usage/internal/entities"
 	"cpa-usage/internal/repository/dto"
+
 	"gorm.io/gorm"
 )
 
@@ -136,19 +137,6 @@ func usageEventAPIKeyIdentity(event entities.UsageEvent) string {
 		}
 	}
 	return ""
-}
-
-// Request Event Log Filter Options：只按时间窗口收集 model 候选值。
-func ListUsageEventFilterOptionsWithFilter(ctx context.Context, db *gorm.DB, filter dto.UsageTimeScope) (*dto.UsageEventFilterOptionsRecord, error) {
-	if db == nil {
-		return nil, fmt.Errorf("database is nil")
-	}
-	db = db.WithContext(ctx)
-	models, err := listUsageEventModelFilterOptions(db, filter)
-	if err != nil {
-		return nil, err
-	}
-	return &dto.UsageEventFilterOptionsRecord{Models: models}, nil
 }
 
 func listUsageEventModelFilterOptions(db *gorm.DB, filter dto.UsageTimeScope) ([]string, error) {

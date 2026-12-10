@@ -12,12 +12,9 @@ import (
 	"cpa-usage/internal/redact"
 	"cpa-usage/internal/repository"
 	"cpa-usage/internal/service"
+
 	"github.com/gin-gonic/gin"
 )
-
-type usageIdentitiesResponse struct {
-	Identities []usageIdentityResponse `json:"identities"`
-}
 
 type usageIdentitiesPageResponse struct {
 	Identities []usageIdentityResponse `json:"identities"`
@@ -56,6 +53,7 @@ type usageIdentityResponse struct {
 	AuthRenewal                *entities.AuthRenewalObservation       `json:"auth_renewal,omitempty"`
 	PassiveQuota               *passiveQuotaObservationResponse       `json:"passive_quota,omitempty"`
 	PassiveModelQuotas         []passiveModelQuotaObservationResponse `json:"passive_model_quotas,omitempty"`
+	CredentialError            *entities.CredentialErrorObservation   `json:"credential_error,omitempty"`
 	TotalRequests              int64                                  `json:"total_requests"`
 	SuccessCount               int64                                  `json:"success_count"`
 	FailureCount               int64                                  `json:"failure_count"`
@@ -246,48 +244,6 @@ func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider Usage
 		})
 	})
 
-	router.GET("/usage/identities", func(c *gin.Context) {
-		if usageIdentityProvider == nil {
-			c.JSON(http.StatusOK, usageIdentitiesResponse{Identities: []usageIdentityResponse{}})
-			return
-		}
-
-		items, err := usageIdentityProvider.ListActiveUsageIdentities(c.Request.Context())
-		if err != nil {
-			writeInternalError(c, "list active usage identities failed", err)
-			return
-		}
-
-		aliases, err := aliasesForUsageIdentities(c.Request.Context(), keyAliasProvider, items)
-		if err != nil {
-			writeInternalError(c, "list key aliases failed", err)
-			return
-		}
-
-		response := make([]usageIdentityResponse, 0, len(items))
-		for _, item := range items {
-			response = append(response, mapUsageIdentityResponse(item, aliases))
-		}
-		c.JSON(http.StatusOK, usageIdentitiesResponse{Identities: response})
-	})
-
-	router.GET("/usage/identities/:id/alias", func(c *gin.Context) {
-		if keyAliasProvider == nil {
-			c.JSON(http.StatusOK, usageIdentityAliasResponse{})
-			return
-		}
-		id, ok := parseUsageIdentityID(c)
-		if !ok {
-			return
-		}
-		alias, err := keyAliasProvider.GetUsageIdentityAlias(c.Request.Context(), id)
-		if err != nil {
-			writeKeyAliasError(c, "get key alias failed", err)
-			return
-		}
-		c.JSON(http.StatusOK, usageIdentityAliasResponse{Alias: alias})
-	})
-
 	router.PUT("/usage/identities/:id/alias", func(c *gin.Context) {
 		id, ok := parseUsageIdentityID(c)
 		if !ok {
@@ -465,6 +421,7 @@ func mapUsageIdentityResponse(item entities.UsageIdentity, aliases map[service.U
 		AuthRenewal:                item.AuthRenewal,
 		PassiveQuota:               passiveQuota,
 		PassiveModelQuotas:         passiveModelQuotas,
+		CredentialError:            item.CredentialError,
 		TotalRequests:              item.TotalRequests,
 		SuccessCount:               item.SuccessCount,
 		FailureCount:               item.FailureCount,

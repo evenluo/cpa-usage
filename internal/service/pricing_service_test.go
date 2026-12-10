@@ -47,6 +47,15 @@ func TestPricingServiceRejectsNegativePrices(t *testing.T) {
 	if !errors.Is(err, ErrPricesMustBeNonNegative) || err.Error() != "prices must be non-negative" {
 		t.Fatalf("expected non-negative price error, got %v", err)
 	}
+
+	negative := -0.5
+	_, err = service.UpdatePricing(context.Background(), servicedto.UpdatePricingInput{
+		Model: "claude-sonnet", PromptPricePer1M: 3, CompletionPricePer1M: 15, CachePricePer1M: 0.3,
+		Flex: servicedto.ServiceTierPrices{CacheWritePricePer1M: &negative},
+	})
+	if !errors.Is(err, ErrPricesMustBeNonNegative) {
+		t.Fatalf("expected non-negative tier price error, got %v", err)
+	}
 }
 
 func TestPricingServiceStoresPricingForUsedModel(t *testing.T) {
