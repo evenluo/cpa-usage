@@ -30,7 +30,24 @@ The application owns one bounded shutdown path for HTTP and background work. Que
 
 The dashboard requires Safari 16.4+, Chrome 111+, or Firefox 128+ (Tailwind CSS 4 browser requirements).
 
-CPA Usage needs a reachable CPA service and a CPA management key. It does not ship a standalone demo backend.
+CPA Usage needs a reachable CPA service and a CPA management key. It does not ship a standalone demo backend. It attaches to an existing CPA service; it does not replace CPA or write CPA configuration. Details, queue ownership, and shared login are in [sidecar install](docs/deploy/sidecar-install.md).
+
+### Existing CPA
+
+```bash
+set -a && source deploy/example/release-pins.env && set +a
+export CPA_MANAGEMENT_KEY='<cpa-management-key>'
+export CPA_USAGE_ACCEPT_QUEUE_OWNERSHIP=1
+./scripts/install-cpa-usage.sh
+```
+
+Or merge `deploy/example/release-pins.env` with `deploy/example/cpa-usage.sidecar.env.example`, then start [docker-compose.example.yml](docker-compose.example.yml). Open `http://127.0.0.1:8080/usage` for password login; same-origin sharing still needs a reverse proxy.
+
+### CPA and Usage stack
+
+Use [deploy/example/cpa-usage.stack.compose.yml](deploy/example/cpa-usage.stack.compose.yml) only when this compose file should create CPA. Keep `cpa-usage.service.yml` next to that file.
+
+### Local development
 
 ```bash
 cp .env.example .env
@@ -43,8 +60,6 @@ Edit `.env` and set at least:
 CPA_BASE_URL=http://127.0.0.1:8317
 CPA_MANAGEMENT_KEY=replace-with-your-management-key
 ```
-
-Run the app locally:
 
 ```bash
 make dev-app
@@ -79,16 +94,13 @@ Repository boundaries are intentionally small:
 
 Production images are published as immutable GHCR version tags. Do not deploy `latest`.
 
-For Docker Compose, start from [docker-compose.example.yml](docker-compose.example.yml) and set `CPA_USAGE_IMAGE` to an immutable release tag such as:
-
-```dotenv
-CPA_USAGE_IMAGE=ghcr.io/evenluo/cpa-usage:v0.1.8
-```
+The public attach path is the sidecar installer or [docker-compose.example.yml](docker-compose.example.yml). Image pins live in [deploy/example/release-pins.env](deploy/example/release-pins.env).
 
 For Dokploy, this repository owns only the independent `cpa-usage` Compose app. The release workflow renders `deploy/dokploy/cpa-usage.compose.yml`, updates the Dokploy app referenced by `DOKPLOY_CPA_USAGE_COMPOSE_ID`, and deploys that app only. Adjacent CPA infrastructure such as the root CPA service, its Postgres database, and other proxy services is outside the release blast radius.
 
 Deployment docs:
 
+- [Attach CPA Usage to CPA](docs/deploy/sidecar-install.md)
 - [Dokploy release chain](docs/deploy/dokploy-release.md)
 - [Self-hosted cutover runbook](docs/deploy/self-hosted-cutover-runbook.md)
 - [Self-hosted shared login](docs/deploy/self-hosted-shared-login.md)
@@ -110,9 +122,10 @@ Run local checks from the repository root:
 ```bash
 make verify-backend
 make verify-frontend
+make verify-install
 ```
 
-`make verify` runs both checks. `make verify-backend` runs backend tests and `go vet`. `make verify-frontend` installs frontend dependencies with `npm ci`, then runs lint, typecheck, Vitest feature tests through `make test-frontend`, and mobile Playwright checks. `make verify-docker` builds the deployment image. GitHub Actions runs backend and frontend verification for pull requests and pushes to `main`.
+`make verify` runs backend, frontend, and public install checks. `make verify-backend` runs backend tests and `go vet`. `make verify-frontend` installs frontend dependencies with `npm ci`, then runs lint, typecheck, Vitest feature tests through `make test-frontend`, and mobile Playwright checks. `make verify-install` checks the sidecar/stack templates and image pins. `make verify-docker` builds the deployment image. GitHub Actions runs backend, frontend, and install verification for pull requests and pushes to `main`.
 
 Common focused targets:
 
@@ -136,6 +149,7 @@ Deployment verification has two distinct levels: `make verify-dokploy-compose` i
 - [Project contract](docs/project/contract.md): repository positioning, compatibility rules, naming rules, documentation rules, shared contribution invariants, and risk-matched verification policy.
 - [Project layout](docs/project/layout.md): current backend package ownership, frontend ownership, and documentation source-of-truth boundaries.
 - [CPA data contract](docs/design/cpa-data-contract.md): supported producer fields, canonical direct cut, SQLite upgrades, and release evidence boundaries.
+- [Sidecar install](docs/deploy/sidecar-install.md): existing-CPA attach contract, stack template, and queue ownership.
 - [Domain glossary](CONTEXT.md): product vocabulary for Usage Intelligence, Reference Data, Operations Console, Request Evidence, Cost Rates, and Key Aliases.
 - [Architecture decisions](docs/adr/): accepted architecture decisions.
 - [Contributing](CONTRIBUTING.md): local setup, development entrypoints, PR verification, and project boundaries.

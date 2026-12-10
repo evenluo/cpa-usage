@@ -37,3 +37,6 @@ jobs:
 
       - name: Verify frontend
         run: make verify-frontend
+
+      - name: Verify public install files
+        run: make verify-install

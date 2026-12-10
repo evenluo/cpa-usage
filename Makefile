@@ -3,7 +3,7 @@ ENV_FILE ?= .env
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release dokploy-migrate-cpa-usage-compose
+.PHONY: help dev-app dev-backend dev-frontend test-backend test-frontend install-playwright test-frontend-mobile fmt-backend vet-backend build-backend build-frontend lint-frontend typecheck-frontend ensure-frontend-embed-dir verify verify-backend verify-frontend benchmark-performance-budget benchmark-cpa-data-surface verify-docker verify-install render-dokploy-compose verify-dokploy-compose-static verify-dokploy-compose test-dokploy-release verify-dokploy-release dokploy-migrate-cpa-usage-compose
 
 help:
 	@printf '%s\n' \
@@ -19,6 +19,7 @@ help:
 		'  make benchmark-performance-budget  Run mixed-load and density performance evidence' \
 		'  make benchmark-cpa-data-surface  Run manual synthetic performance evidence' \
 		'  make verify-docker   Build the deployment image' \
+		'  make verify-install  Check public sidecar install files' \
 		'  make verify-dokploy-release  Run canonical local release proof'
 
 dev-app: build-frontend
@@ -72,7 +73,7 @@ lint-frontend:
 typecheck-frontend:
 	npm --prefix $(WEB_DIR) run typecheck
 
-verify: verify-backend verify-frontend
+verify: verify-backend verify-frontend verify-install
 
 verify-backend: test-backend vet-backend
 
@@ -99,6 +100,9 @@ benchmark-performance-budget:
 
 verify-docker:
 	docker build -t cpa-usage:ci .
+
+verify-install:
+	scripts/verify-install.sh
 
 render-dokploy-compose:
 	scripts/render-dokploy-compose.sh $${CPA_USAGE_VERSION:?set CPA_USAGE_VERSION} $${OUTPUT:-.tmp/dokploy/cpa-usage.compose.yml}

@@ -45,11 +45,11 @@ make verify-frontend
 make verify
 ```
 
-`make verify-backend` runs Go tests and `go vet`. `make verify-frontend` runs `npm ci`, frontend lint, typecheck, Vitest tests through `make test-frontend`, and mobile Playwright checks after the frontend build.
+`make verify-backend` runs Go tests and `go vet`. `make verify-frontend` runs `npm ci`, frontend lint, typecheck, Vitest tests through `make test-frontend`, and mobile Playwright checks after the frontend build. `make verify` also runs `make verify-install`.
 
 For deployment contracts, `make verify-dokploy-compose` is the canonical fail-closed Compose gate. `make verify-dokploy-compose-static` is only a narrower static check and cannot replace the canonical release gate; `make verify-dokploy-release` adds the local terminal-deployment and health decision fixtures.
 
-For docs, templates, repository metadata, CI, Docker, or deployment-only changes, use the risk-matched verification policy in `docs/project/contract.md`.
+For docs, templates, repository metadata, CI, Docker, or deployment-only changes, use the risk-matched verification policy in `docs/project/contract.md`. Public install templates and `scripts/install-cpa-usage.sh` use `make verify-install`.
 
 ## Project boundaries
 

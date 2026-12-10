@@ -1,0 +1,35 @@
+# Shared cpa-usage service. Sidecar and stack compose files extend this service
+# and set only topology-specific fields: CPA_BASE_URL, REDIS_QUEUE_ADDR,
+# extra_hosts, depends_on, and networks.
+services:
+  cpa-usage:
+    image: ${CPA_USAGE_IMAGE:?set CPA_USAGE_IMAGE to an immutable version tag}
+    restart: unless-stopped
+    ports:
+      - "${CPA_USAGE_HOST_PORT:-8080}:8080"
+    environment:
+      GIN_MODE: release
+      TZ: ${TZ:-Asia/Shanghai}
+      APP_PORT: "8080"
+      APP_BASE_PATH: ${APP_BASE_PATH:-/usage}
+      CPA_MANAGEMENT_KEY: ${CPA_MANAGEMENT_KEY:?set CPA_MANAGEMENT_KEY}
+      REDIS_QUEUE_TLS: ${REDIS_QUEUE_TLS:-false}
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      CPA_USAGE_LOGIN_PASSWORD: ${CPA_USAGE_LOGIN_PASSWORD:?set CPA_USAGE_LOGIN_PASSWORD}
+      AUTH_SESSION_TTL: ${AUTH_SESSION_TTL:-168h}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?set AUTH_SESSION_SECRET}
+      AUTH_SESSION_COOKIE_NAME: ${AUTH_SESSION_COOKIE_NAME:-cpa_usage_session}
+      AUTH_SESSION_COOKIE_DOMAIN: ${AUTH_SESSION_COOKIE_DOMAIN:-}
+      AUTH_SESSION_COOKIE_PATH: ${AUTH_SESSION_COOKIE_PATH:-/}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-30s}
+      TLS_SKIP_VERIFY: ${TLS_SKIP_VERIFY:-false}
+      WORK_DIR: /data
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FILE_ENABLED: ${LOG_FILE_ENABLED:-true}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-24h}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+    volumes:
+      - ${CPA_USAGE_DATA_DIR:-./data}:/data

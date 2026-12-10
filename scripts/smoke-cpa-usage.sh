@@ -5,6 +5,7 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
 BASE_PATH="${BASE_PATH:-/usage}"
 CPA_USAGE_LOGIN_PASSWORD="${CPA_USAGE_LOGIN_PASSWORD:-}"
 EXPECT_KEEPER_STOPPED="${EXPECT_KEEPER_STOPPED:-false}"
+REQUIRE_CPA_ROOT="${REQUIRE_CPA_ROOT:-true}"
 CURL_INSECURE="${CURL_INSECURE:-false}"
 
 curl_args=(-sS -L --max-time 20)
@@ -71,7 +72,9 @@ require_timed_json() {
   echo "OK $label HTTP $code time_total=${duration}s"
 }
 
-require_code "cpa root" "$BASE_URL/" "200"
+if [[ "$REQUIRE_CPA_ROOT" == "true" ]]; then
+  require_code "cpa root" "$BASE_URL/" "200"
+fi
 require_code "cpa-usage health" "$BASE_URL$BASE_PATH/healthz" "200"
 require_body_contains "cpa-usage health" '"status":"ok"'
 require_code "cpa-usage html" "$BASE_URL$BASE_PATH/" "200"

@@ -65,6 +65,7 @@ Verification should match the risk and blast radius of the change.
 - Backend runtime code: run focused Go tests for the touched package when possible, then use `make verify-backend` for shared behavior, persistence, API, or integration changes.
 - Frontend code: run focused frontend tests when possible, then use `make verify-frontend` for shared UI, hooks, build, route, or type changes.
 - Docker or deployment behavior: run `make verify-docker` or a deployment-specific validation path when the image, compose, entrypoint, or release workflow changes.
+- Public install templates and `scripts/install-cpa-usage.sh`: run `make verify-install`. `make verify` includes this check.
 - Cross-stack behavior: run the relevant backend and frontend checks, and document any smoke evidence needed to prove the user-facing path.
 
 Do not run full runtime verification for docs-only changes unless the change also touches Makefile targets, CI workflows, runtime code, frontend code, Docker behavior, or deployment behavior.

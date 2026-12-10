@@ -59,9 +59,18 @@ Current SoT areas:
 - `CONTEXT.md`: domain glossary, current product language, and product relationships.
 - `docs/adr/`: accepted architecture decisions.
 - `docs/project/`: repository-wide project contract and current layout ownership.
-- `docs/deploy/`: deployment runbooks and current operational procedures.
+- `docs/deploy/`: deployment runbooks and current operational procedures, including the public sidecar install contract.
 - `docs/agents/`: AI workflow, issue tracker, and agent documentation consumption rules.
 - `docs/assets/`: public documentation image assets, including README and GitHub homepage screenshots.
+
+## Public install
+
+- `deploy/example/release-pins.env`: immutable image pins for the public attach path.
+- `deploy/example/cpa-usage.service.yml`: shared `cpa-usage` Compose service.
+- `docker-compose.example.yml`: existing-CPA sidecar Compose template. It extends the shared service.
+- `deploy/example/`: stack Compose, sidecar/stack env examples, and the stack CPA config example.
+- `scripts/install-cpa-usage.sh`: existing-CPA sidecar installer. It writes compose and env files; it does not change CPA configuration.
+- `scripts/verify-install.sh`: structural checks for the public install files.
 
 Historical or scoped evidence areas:
 

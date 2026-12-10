@@ -1,0 +1,17 @@
+# Minimal CPA config for deploy/example/cpa-usage.stack.compose.yml.
+# Replace the management secret before starting. CPA Usage does not write this
+# file after start.
+host: ""
+port: 8317
+
+remote-management:
+  allow-remote: true
+  secret-key: "replace-with-your-management-key"
+  disable-control-panel: false
+
+auth-dir: "/root/.cli-proxy-api"
+
+# Required for CPA Usage ingestion. The sidecar installer checks this through
+# the CPA management API. The stack Compose template does not.
+usage-statistics-enabled: true
+redis-usage-queue-retention-seconds: 60
