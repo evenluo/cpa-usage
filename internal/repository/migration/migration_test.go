@@ -20,8 +20,13 @@ func TestMarkAllAsAppliedRecordsBaseline(t *testing.T) {
 	if err := MarkAllAsApplied(db); err != nil {
 		t.Fatalf("MarkAllAsApplied twice: %v", err)
 	}
-	if got := appliedVersions(t, db); !reflect.DeepEqual(got, []string{baselineVersion}) {
-		t.Fatalf("applied versions = %v", got)
+	want := []string{baselineVersion}
+	for _, migration := range orderedMigrations() {
+		want = append(want, migration.version)
+	}
+	sort.Strings(want)
+	if got := appliedVersions(t, db); !reflect.DeepEqual(got, want) {
+		t.Fatalf("applied versions = %v, want %v", got, want)
 	}
 	if err := Run(db); err != nil {
 		t.Fatalf("Run on a fresh baseline: %v", err)
@@ -29,21 +34,20 @@ func TestMarkAllAsAppliedRecordsBaseline(t *testing.T) {
 }
 
 func TestRunAdoptsBaselineAfterEveryPreBaselineMigration(t *testing.T) {
-	db := openTestDatabase(t)
+	db := openShapeDatabase(t, filepath.Join("testdata", "upgraded_schema.sql"))
 	logs := captureMigrationLogs(t, slog.LevelInfo)
-	if err := createSchemaMigrationsTable(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, CURRENT_TIMESTAMP)", lastPreBaselineVersion).Error; err != nil {
-		t.Fatal(err)
-	}
 	for range 2 {
 		if err := Run(db); err != nil {
 			t.Fatalf("Run: %v", err)
 		}
 	}
-	if got := appliedVersions(t, db); !reflect.DeepEqual(got, []string{lastPreBaselineVersion, baselineVersion}) {
-		t.Fatalf("applied versions = %v", got)
+	want := []string{lastPreBaselineVersion, baselineVersion}
+	for _, migration := range orderedMigrations() {
+		want = append(want, migration.version)
+	}
+	sort.Strings(want)
+	if got := appliedVersions(t, db); !reflect.DeepEqual(got, want) {
+		t.Fatalf("applied versions = %v, want %v", got, want)
 	}
 	if strings.Count(logs.String(), "schema baseline adopted") != 1 {
 		t.Fatalf("expected the baseline to be adopted once, logs:\n%s", logs.String())
@@ -128,11 +132,14 @@ func TestRunSchemaMigrationRollsBackAndLogsErrors(t *testing.T) {
 
 // TestMigrationsApplyToEveryExistingShape runs the baseline adoption and every
 // post-baseline migration against both schema shapes an existing deployment
-// can have: one created fresh from the entities and one upgraded through the
-// squashed migrations.
+// can have: one created fresh from the entities at the baseline and one
+// upgraded through the squashed migrations. Existing databases never run
+// AutoMigrate, so afterwards both must have every column the current entities
+// declare.
 func TestMigrationsApplyToEveryExistingShape(t *testing.T) {
+	entityColumns := schemaColumns(t, openShapeDatabase(t, filepath.Join("..", "testdata", "fresh_schema.sql")))
 	for name, fixture := range map[string]string{
-		"fresh":    filepath.Join("..", "testdata", "fresh_schema.sql"),
+		"fresh":    filepath.Join("testdata", "baseline_fresh_schema.sql"),
 		"upgraded": filepath.Join("testdata", "upgraded_schema.sql"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -150,6 +157,31 @@ func TestMigrationsApplyToEveryExistingShape(t *testing.T) {
 			if got := appliedVersions(t, db); !reflect.DeepEqual(got, want) {
 				t.Fatalf("applied versions = %v, want %v", got, want)
 			}
+			migrated := schemaColumns(t, db)
+			for table, columns := range entityColumns {
+				for column := range columns {
+					if !migrated[table][column] {
+						t.Errorf("%s.%s is missing after migrations", table, column)
+					}
+				}
+			}
 		})
+	}
+}
+
+func TestAddUsageEventFailureCodeLeavesExistingAttemptsUnrecorded(t *testing.T) {
+	db := openShapeDatabase(t, filepath.Join("testdata", "upgraded_schema.sql"))
+	if err := db.Exec("INSERT INTO usage_events (event_key, failed, status_code) VALUES ('existing', 1, 502)").Error; err != nil {
+		t.Fatalf("seed existing attempt: %v", err)
+	}
+	if err := Run(db); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var unrecorded int64
+	if err := db.Raw("SELECT COUNT(*) FROM usage_events WHERE event_key = 'existing' AND failure_code IS NULL").Scan(&unrecorded).Error; err != nil {
+		t.Fatalf("read failure_code: %v", err)
+	}
+	if unrecorded != 1 {
+		t.Fatal("expected the existing attempt to keep an unrecorded (NULL) failure code")
 	}
 }

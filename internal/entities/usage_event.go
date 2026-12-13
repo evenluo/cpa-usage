@@ -39,6 +39,10 @@ type UsageEvent struct {
 	Generate            *bool
 	Stream              *bool
 	ResponseServiceTier *string
+	// FailureCode is CPA's fail.code for a failed attempt: empty when CPA sent
+	// none, nil for successful attempts and for attempts ingested before the
+	// code was recorded.
+	FailureCode *string `gorm:"column:failure_code"`
 
 	UsageUpstreamObservation `gorm:"embedded"`
 }

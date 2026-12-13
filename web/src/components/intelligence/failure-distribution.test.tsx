@@ -23,6 +23,7 @@ const distribution: UsageFailureDistribution = {
   accounts: { items: [{ value: "auth-1", label: "Claude Primary", count: 2 }], other_count: 1 },
   models: { items: [{ value: "sonnet", label: "sonnet", count: 3 }], other_count: 0 },
   endpoints: { items: [{ value: "/v1/messages", label: "/v1/messages", count: 3 }], other_count: 0 },
+  failure_codes: { items: [{ value: "stream_truncated", label: "stream_truncated", count: 2 }, { value: "none", label: "No CPA code", count: 1 }], other_count: 0 },
 }
 
 describe("FailureDistribution", () => {
@@ -44,6 +45,10 @@ describe("FailureDistribution", () => {
     expect(statusLink).toHaveAttribute("title", "HTTP 429: 2 of 3 failed attempts")
     expect(within(screen.getByRole("region", { name: "Exact statuses" })).getByText("Other or unavailable")).toBeInTheDocument()
     expect(within(screen.getByRole("region", { name: "Exact statuses" })).queryByRole("button")).not.toBeInTheDocument()
+    const truncatedLink = within(screen.getByRole("region", { name: "CPA failure codes" })).getByRole("link", { name: "Inspect stream_truncated failures" })
+    expect(truncatedLink).toHaveAttribute("href", expect.stringContaining("failureCode=stream_truncated"))
+    expect(truncatedLink).toHaveAttribute("href", expect.stringContaining("result=failed"))
+    expect(screen.getByRole("link", { name: "Inspect No CPA code failures" })).toHaveAttribute("href", expect.stringContaining("failureCode=none"))
   })
 
   it("keeps initial API error and successful empty state distinct", async () => {

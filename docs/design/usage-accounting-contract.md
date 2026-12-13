@@ -5,7 +5,7 @@ Authority: [accepted Accounting v2 direct cut](accounting-v2-direct-cut.md), sup
 
 ## One metric source
 
-CPA v8.1.15 (`720de54a1f26acd9dc50b08ae7132ba5ba2fbc80`) supplies Accounting v2 on every queue message; the Accounting v2 schema is unchanged since v7.2.152 (`c76dfd4e0edabab9000628b1560ab8ab379eadb8`). The queue producer calls `EnsureTokenBreakdownForProvider` before serializing `accounting_version=2`, `token_breakdown`, `generate`, and `stream`.
+CPA v8.1.23 (`60c4f9a7395c20c140d244740a766158137efbae`) supplies Accounting v2 on every queue message; the Accounting v2 schema is unchanged since v7.2.152 (`c76dfd4e0edabab9000628b1560ab8ab379eadb8`). The queue producer calls `EnsureTokenBreakdownForProvider` before serializing `accounting_version=2`, `token_breakdown`, `generate`, and `stream`.
 
 The consumer admits that contract only. `internal/cpa` owns the typed external DTO; `internal/service` owns the replay-safe projection and admission; `internal/repository` owns canonical validation, per-attempt interpretation, metric reads and aggregation. All token consumers use canonical buckets, including selected-window KPI/trend/contributors, overview/analysis, mappings, Request Evidence and CSV. Stored historical scalar columns never supply an alternate metric.
 
@@ -54,7 +54,7 @@ Upstream-reported cost is a separate metric from local Cost: the analytics summa
 
 ## Intake and history
 
-Malformed or unsupported incoming messages follow the existing explicit `decode_failed` inbox lifecycle. The consumer never admits them through a legacy decoder or encodes malformed fields into a secondary sentinel protocol. The allowlist excludes raw failure bodies, headers, credentials and client/session metadata even when admission fails.
+Malformed or unsupported incoming messages follow the existing explicit `decode_failed` inbox lifecycle. The consumer never admits them through a legacy decoder or encodes malformed fields into a secondary sentinel protocol. The allowlist excludes raw failure bodies, headers, credentials and client/session metadata even when admission fails. From `fail` it keeps `status_code` and `code`, CPA's failure classification (v8.1.23 emits `stream_truncated`, `request_scoped` and `force_cooldown`). The code is kept only as a machine token of at most 64 letters, digits, `_`, `-`, `.` or `:`; anything else is dropped as free text. Only failed attempts store a code, empty when CPA sent none; attempts ingested before codes were recorded stay unrecorded, because the inbox projection had already dropped the field. Inbox rows still pending when that upgrade started were compacted without the field too, so their failed attempts store an empty code.
 
 The persisted inbox row and `PoppedAt` remain the owners of replay identity/time under ADR 0008/0009. Redis `LPOP` cannot reconstruct previously consumed history. Migration preserves historical raw rows and operator configuration; it does not infer their canonical values or consume the production queue.
 

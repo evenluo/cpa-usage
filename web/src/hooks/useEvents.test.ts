@@ -21,15 +21,15 @@ describe("fetchEvents", () => {
   it("serializes the shared diagnostic selection and frozen window", () => {
     expect(buildEventsPath("24h", 10, "claude", 1, {
       model: "sonnet", modelAlias: "sonnet-route", account: "auth-1", endpoint: "/v1/messages", status: "4xx",
-      requestId: "request-42", minLatencyMS: "500", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
-    })).toBe("/usage/events?range=24h&page_size=10&page=1&provider=claude&model=sonnet&model_alias=sonnet-route&account=auth-1&endpoint=%2Fv1%2Fmessages&status=4xx&request_id=request-42&min_latency_ms=500&window_end=2026-09-07T12%3A00%3A00.123456789Z&result=failed")
+      requestId: "request-42", minLatencyMS: "500", failureCode: "stream_truncated", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
+    })).toBe("/usage/events?range=24h&page_size=10&page=1&provider=claude&model=sonnet&model_alias=sonnet-route&account=auth-1&endpoint=%2Fv1%2Fmessages&status=4xx&request_id=request-42&min_latency_ms=500&failure_code=stream_truncated&window_end=2026-09-07T12%3A00%3A00.123456789Z&result=failed")
   })
 
   it("builds an unpaginated CSV route from the same frozen selection", () => {
     expect(buildEventsExportPath("24h", "claude", {
       model: "sonnet", modelAlias: "sonnet-route", account: "auth-1", endpoint: "/v1/messages", status: "4xx",
-      requestId: "request-42", minLatencyMS: "500", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
-    })).toBe("/usage/events/export?range=24h&provider=claude&model=sonnet&model_alias=sonnet-route&account=auth-1&endpoint=%2Fv1%2Fmessages&status=4xx&request_id=request-42&min_latency_ms=500&window_end=2026-09-07T12%3A00%3A00.123456789Z&result=failed")
+      requestId: "request-42", minLatencyMS: "500", failureCode: "none", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
+    })).toBe("/usage/events/export?range=24h&provider=claude&model=sonnet&model_alias=sonnet-route&account=auth-1&endpoint=%2Fv1%2Fmessages&status=4xx&request_id=request-42&min_latency_ms=500&failure_code=none&window_end=2026-09-07T12%3A00%3A00.123456789Z&result=failed")
   })
 
   it("downloads only after the protected CSV response succeeds", async () => {

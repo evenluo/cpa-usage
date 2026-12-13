@@ -94,7 +94,7 @@ describe("RequestsPage provider scope", () => {
 
     const calls = vi.mocked(useEvents).mock.calls
     const call = calls[calls.length - 1]
-    expect(call?.[5]).toEqual({ model: "gpt-5", modelAlias: "", account: "", endpoint: "", status: "", requestId: "", minLatencyMS: "", windowEnd: "", result: "failed" })
+    expect(call?.[5]).toEqual({ model: "gpt-5", modelAlias: "", account: "", endpoint: "", status: "", requestId: "", minLatencyMS: "", failureCode: "", windowEnd: "", result: "failed" })
     expect(screen.getByDisplayValue("gpt-5")).toBeInTheDocument()
     expect(screen.getByDisplayValue("Failed")).toBeInTheDocument()
 
@@ -117,6 +117,7 @@ describe("RequestsPage provider scope", () => {
         endpoint="/v1/messages"
         status="4xx"
         minLatencyMS="500"
+        failureCode="stream_truncated"
         windowEnd="2026-09-07T12:00:00.123456789Z"
         result="failed"
         onFiltersChange={onFiltersChange}
@@ -125,10 +126,11 @@ describe("RequestsPage provider scope", () => {
 
     const diagnosticCalls = vi.mocked(useEvents).mock.calls
     expect(diagnosticCalls[diagnosticCalls.length - 1]?.[5]).toEqual({
-      model: "", modelAlias: "sonnet-route", account: "auth-1", endpoint: "/v1/messages", status: "4xx", requestId: "", minLatencyMS: "500",
+      model: "", modelAlias: "sonnet-route", account: "auth-1", endpoint: "/v1/messages", status: "4xx", requestId: "", minLatencyMS: "500", failureCode: "stream_truncated",
       windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
     })
     expect(screen.getByLabelText("Diagnostic filters")).toHaveTextContent("Account: auth-1")
+    expect(screen.getByLabelText("Diagnostic filters")).toHaveTextContent("CPA failure code: stream_truncated")
     expect(screen.getByLabelText("Diagnostic filters")).toHaveTextContent("Alias: sonnet-route")
     expect(screen.getByLabelText("Diagnostic filters")).toHaveTextContent("Latency ≥ 500 ms")
 
@@ -138,7 +140,7 @@ describe("RequestsPage provider scope", () => {
     expect(screen.getByRole("button", { name: "Select attempt 10" })).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(onFiltersChange).toHaveBeenCalledWith({ model: "", modelAlias: "", result: "failed", account: "", endpoint: "", status: "", minLatencyMS: "", windowEnd: "" })
+    expect(onFiltersChange).toHaveBeenCalledWith({ model: "", modelAlias: "", result: "failed", account: "", endpoint: "", status: "", minLatencyMS: "", failureCode: "", windowEnd: "" })
   })
 
   it("replaces the current filters with a fixed correlated-attempt selection", async () => {
@@ -154,6 +156,7 @@ describe("RequestsPage provider scope", () => {
         endpoint="/v1/messages"
         status="429"
         minLatencyMS="500"
+        failureCode="stream_truncated"
         result="failed"
         onCorrelatedAttempts={onCorrelatedAttempts}
       />,
@@ -161,7 +164,7 @@ describe("RequestsPage provider scope", () => {
 
     await user.click(screen.getByRole("button", { name: "Same request ID" }))
     expect(onCorrelatedAttempts).toHaveBeenCalledWith({
-      provider: "claude", model: "", modelAlias: "", account: "", endpoint: "", status: "", requestId: "request-1", minLatencyMS: "",
+      provider: "claude", model: "", modelAlias: "", account: "", endpoint: "", status: "", requestId: "request-1", minLatencyMS: "", failureCode: "",
       windowEnd: "2026-09-07T12:00:00.123456789Z", result: "",
     })
   })
@@ -196,13 +199,13 @@ describe("RequestsPage provider scope", () => {
     vi.mocked(useEvents).mockReturnValue({ data: eventsPage(1, "claude"), isLoading: false, error: null, refetch: vi.fn() } as never)
     vi.mocked(downloadUsageEventsCSV).mockRejectedValueOnce(new ApiError(422, "selection exceeds 5000-row limit"))
     const user = userEvent.setup()
-    render(<RequestsPage provider="claude" modelAlias="route-a" requestId="request-42" minLatencyMS="500" result="failed" />)
+    render(<RequestsPage provider="claude" modelAlias="route-a" requestId="request-42" minLatencyMS="500" failureCode="none" result="failed" />)
 
     await user.click(screen.getByRole("button", { name: "Download CSV" }))
 
     expect(buildEventsExportPath).toHaveBeenCalledWith("24h", "claude", {
       model: "", modelAlias: "route-a", account: "", endpoint: "", status: "", requestId: "request-42",
-      minLatencyMS: "500", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
+      minLatencyMS: "500", failureCode: "none", windowEnd: "2026-09-07T12:00:00.123456789Z", result: "failed",
     })
     expect(downloadUsageEventsCSV).toHaveBeenCalledOnce()
     expect(screen.getByText("CSV includes this filter, up to 5,000 rows.")).toBeInTheDocument()

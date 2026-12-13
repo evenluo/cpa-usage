@@ -1,6 +1,7 @@
 package cpa
 
-// UsageAccountingFields is the allowlisted queue contract from CPA v8.1.15.
+// UsageAccountingFields is the allowlisted queue contract pinned in
+// docs/design/cpa-data-contract.md.
 // Accounting v2 (accounting_version=2, token_breakdown schema 2) is unchanged
 // since v7.2.152; the optional observation fields below were added by v8 and
 // stay absent on producers that do not report them.

@@ -40,6 +40,7 @@ type usageDiagnosticFilter struct {
 	Account      string
 	Endpoint     string
 	Status       string
+	FailureCode  string
 	RequestID    string
 	MinLatencyMS *int64
 }
@@ -75,6 +76,7 @@ func (f usageEventListFilter) repositoryFilter() repodto.UsageEventListFilter {
 		Account:        f.Account,
 		Endpoint:       f.Endpoint,
 		Status:         f.Status,
+		FailureCode:    f.FailureCode,
 		RequestID:      f.RequestID,
 		MinLatencyMS:   f.MinLatencyMS,
 		Source:         f.Source,
@@ -91,6 +93,7 @@ func (f usageDiagnosticFilter) repositoryFilter() repodto.UsageDiagnosticFilter 
 		Account:        f.Account,
 		Endpoint:       f.Endpoint,
 		Status:         f.Status,
+		FailureCode:    f.FailureCode,
 		RequestID:      f.RequestID,
 		MinLatencyMS:   f.MinLatencyMS,
 	}
@@ -232,7 +235,7 @@ func parseUsageEventExportFilterQuery(req *http.Request, anchor time.Time, limit
 }
 
 func hasUsageDiagnosticSelection(query mapQuery) bool {
-	for _, name := range []string{"model_alias", "account", "endpoint", "status", "request_id", "min_latency_ms", "window_end"} {
+	for _, name := range []string{"model_alias", "account", "endpoint", "status", "failure_code", "request_id", "min_latency_ms", "window_end"} {
 		if strings.TrimSpace(query.Get(name)) != "" {
 			return true
 		}
@@ -308,6 +311,10 @@ func parseUsageDiagnosticSelection(query mapQuery) (usageDiagnosticFilter, error
 	if err != nil {
 		return usageDiagnosticFilter{}, err
 	}
+	failureCode, err := normalizeDiagnosticValue("failure_code", query.Get("failure_code"), 64)
+	if err != nil {
+		return usageDiagnosticFilter{}, err
+	}
 	requestID, err := normalizeDiagnosticValue("request_id", query.Get("request_id"), 256)
 	if err != nil {
 		return usageDiagnosticFilter{}, err
@@ -318,7 +325,7 @@ func parseUsageDiagnosticSelection(query mapQuery) (usageDiagnosticFilter, error
 	}
 	return usageDiagnosticFilter{
 		usageTimeFilter: usageTimeFilter{Provider: provider},
-		Model:           model, ModelAlias: modelAlias, Account: account, Endpoint: endpoint, Status: status, RequestID: requestID, MinLatencyMS: minLatencyMS,
+		Model:           model, ModelAlias: modelAlias, Account: account, Endpoint: endpoint, Status: status, FailureCode: failureCode, RequestID: requestID, MinLatencyMS: minLatencyMS,
 	}, nil
 }
 

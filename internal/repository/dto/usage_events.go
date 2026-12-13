@@ -29,6 +29,7 @@ type UsageEventRecord struct {
 	AuthIndex       string
 	Failed          bool
 	StatusCode      *int
+	FailureCode     *string
 	ExecutorType    string
 	ReasoningEffort string
 	LatencyMS       int64
@@ -47,6 +48,7 @@ type UsageFailureDistributionRecord struct {
 	Accounts      UsageFailureBreakdownRecord
 	Models        UsageFailureBreakdownRecord
 	Endpoints     UsageFailureBreakdownRecord
+	FailureCodes  UsageFailureBreakdownRecord
 }
 
 type UsageFailureBreakdownRecord struct {

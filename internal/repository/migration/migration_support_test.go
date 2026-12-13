@@ -44,6 +44,27 @@ func captureMigrationLogs(t *testing.T, level slog.Level) *bytes.Buffer {
 	return &logs
 }
 
+// schemaColumns lists the columns of every table, by table name.
+func schemaColumns(t *testing.T, db *gorm.DB) map[string]map[string]bool {
+	t.Helper()
+	var tables []string
+	if err := db.Raw("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").Scan(&tables).Error; err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	columns := map[string]map[string]bool{}
+	for _, table := range tables {
+		var names []string
+		if err := db.Raw("SELECT name FROM pragma_table_info(?)", table).Scan(&names).Error; err != nil {
+			t.Fatalf("list %s columns: %v", table, err)
+		}
+		columns[table] = map[string]bool{}
+		for _, name := range names {
+			columns[table][name] = true
+		}
+	}
+	return columns
+}
+
 // openShapeDatabase loads a schema fixture and records the baseline, giving
 // a database as an existing deployment has it.
 func openShapeDatabase(t *testing.T, fixture string) *gorm.DB {

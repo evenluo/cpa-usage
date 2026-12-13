@@ -55,6 +55,7 @@ function RequestEvidenceDetail({ event }: { event: UsageEvent }) {
     { label: "Endpoint", value: event.endpoint || "-", valueClassName: "font-mono text-[11px]" },
     { label: "Request ID", value: event.request_id || "-", valueClassName: "font-mono text-[11px]" },
     { label: "Status code", value: formatOptionalNumber(event.status_code), valueClassName: "text-xs tabular-nums" },
+    { label: "CPA failure code", value: formatFailureCode(event.failure_code), valueClassName: "font-mono text-[11px]" },
     { label: "Executor", value: event.executor_type || "-" },
     { label: "Reasoning effort", value: event.reasoning_effort || "-" },
     { label: "Upstream model", value: formatResponseModel(event.model, facts.response_model), valueClassName: "font-mono text-[11px]" },
@@ -113,6 +114,13 @@ export function formatUpstreamCost(cost: UpstreamAttemptCost | null | undefined)
 
 function formatOptionalBoolean(value: boolean | null | undefined): string {
   return typeof value === "boolean" ? (value ? "Yes" : "No") : "Unknown"
+}
+
+// An empty code means CPA classified the failure as nothing; an absent one
+// was not recorded (successful or older attempts).
+function formatFailureCode(value: string | undefined): string {
+  if (value === undefined) return "-"
+  return value || "None"
 }
 
 function formatOptionalNumber(value: number | null | undefined): string {

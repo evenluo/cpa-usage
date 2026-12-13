@@ -107,6 +107,74 @@ func TestUsageFailureDistributionAndEvidenceShareDiagnosticSelection(t *testing.
 	}
 }
 
+func TestUsageFailureDistributionGroupsAndSelectsCPAFailureCodes(t *testing.T) {
+	db, err := OpenDatabase(config.Config{SQLitePath: filepath.Join(t.TempDir(), "failure-codes.db")})
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	closeTestDatabase(t, db)
+	start := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	end := start.Add(24 * time.Hour)
+	code := func(value string) *string { return &value }
+	events := []entities.UsageEvent{
+		{EventKey: "truncated-1", Timestamp: start.Add(time.Hour), Provider: "codex", Model: "gpt-5", Failed: true, StatusCode: 502, FailureCode: code("stream_truncated")},
+		{EventKey: "truncated-2", Timestamp: start.Add(2 * time.Hour), Provider: "codex", Model: "gpt-5", Failed: true, StatusCode: 502, FailureCode: code("stream_truncated")},
+		{EventKey: "request-scoped", Timestamp: start.Add(3 * time.Hour), Provider: "codex", Model: "gpt-5", Failed: true, StatusCode: 400, FailureCode: code("request_scoped")},
+		{EventKey: "no-code", Timestamp: start.Add(4 * time.Hour), Provider: "codex", Model: "gpt-5", Failed: true, StatusCode: 502, FailureCode: code("")},
+		{EventKey: "not-recorded", Timestamp: start.Add(5 * time.Hour), Provider: "codex", Model: "gpt-5", Failed: true, StatusCode: 502},
+		{EventKey: "success", Timestamp: start.Add(6 * time.Hour), Provider: "codex", Model: "gpt-5", StatusCode: 200},
+	}
+	if _, _, err := InsertUsageEvents(db, events); err != nil {
+		t.Fatalf("insert usage events: %v", err)
+	}
+	scope := dto.UsageTimeScope{StartTime: &start, EndTime: &end}
+
+	result, err := BuildUsageFailureDistributionWithFilter(context.Background(), db, dto.UsageDiagnosticFilter{UsageTimeScope: scope})
+	if err != nil {
+		t.Fatalf("build failure distribution: %v", err)
+	}
+	assertFailureBreakdownParity(t, result.TotalFailures, result.FailureCodes)
+	wantCodes := []dto.UsageFailureBreakdownItemRecord{{Value: "stream_truncated", Count: 2}, {Value: dto.UsageFailureCodeNone, Count: 1}, {Value: "request_scoped", Count: 1}}
+	if !reflect.DeepEqual(result.FailureCodes.Items, wantCodes) || result.FailureCodes.OtherCount != 1 {
+		t.Fatalf("expected recorded codes ranked and the unrecorded attempt in other count, got %+v", result.FailureCodes)
+	}
+
+	for _, test := range []struct {
+		failureCode string
+		want        int64
+	}{
+		{failureCode: "stream_truncated", want: 2},
+		{failureCode: dto.UsageFailureCodeNone, want: 1},
+		{failureCode: "request_scoped", want: 1},
+		{failureCode: "force_cooldown", want: 0},
+	} {
+		t.Run(test.failureCode, func(t *testing.T) {
+			distribution, err := BuildUsageFailureDistributionWithFilter(context.Background(), db, dto.UsageDiagnosticFilter{UsageTimeScope: scope, FailureCode: test.failureCode})
+			if err != nil {
+				t.Fatalf("build distribution: %v", err)
+			}
+			// No result=failed here: the code selection alone must exclude
+			// successful and unrecorded attempts.
+			page, err := ListUsageEventsWithFilter(context.Background(), db, dto.UsageEventListFilter{UsageTimeScope: scope, FailureCode: test.failureCode, Page: 1, PageSize: 10})
+			if err != nil {
+				t.Fatalf("list evidence: %v", err)
+			}
+			if distribution.TotalFailures != test.want || page.TotalCount != test.want {
+				t.Fatalf("expected aggregate/evidence parity %d, distribution=%d evidence=%d", test.want, distribution.TotalFailures, page.TotalCount)
+			}
+			for _, event := range page.Events {
+				stored := ""
+				if event.FailureCode != nil {
+					stored = *event.FailureCode
+				}
+				if event.FailureCode == nil || (stored != test.failureCode && !(test.failureCode == dto.UsageFailureCodeNone && stored == "")) {
+					t.Fatalf("evidence row %d has failure code %v for selection %q", event.ID, event.FailureCode, test.failureCode)
+				}
+			}
+		})
+	}
+}
+
 func TestUsageFailureDistributionRequiresBoundedWindow(t *testing.T) {
 	db, err := OpenDatabase(config.Config{SQLitePath: filepath.Join(t.TempDir(), "failure-unbounded.db")})
 	if err != nil {

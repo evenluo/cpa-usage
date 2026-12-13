@@ -2,7 +2,7 @@
 -- migration, from the oldest supported (keeper-era) shape. Generated on
 -- 2026-12-05 from the squashed migrations; model_price_settings and the two
 -- keeper-era usage_events indexes come from the original AutoMigrate.
--- Real deployments sit between this shape and fresh_schema.sql (for example,
+-- Real deployments sit between this shape and baseline_fresh_schema.sql (for example,
 -- boolean vs numeric columns and quoted defaults differ), so every new
 -- migration is run against both. Do not regenerate: it records history.
 CREATE TABLE cpa_instance_bindings (

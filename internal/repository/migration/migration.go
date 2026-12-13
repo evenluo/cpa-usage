@@ -42,7 +42,18 @@ type databaseMigration struct {
 
 // orderedMigrations lists the migrations after the baseline, oldest first.
 func orderedMigrations() []databaseMigration {
-	return nil
+	return []databaseMigration{
+		{version: "20261213_add_usage_event_failure_code", run: addUsageEventFailureCode},
+	}
+}
+
+// addUsageEventFailureCode adds CPA's fail.code. Existing attempts keep NULL:
+// their codes were never stored and cannot be recovered.
+func addUsageEventFailureCode(tx *gorm.DB) error {
+	if tx.Migrator().HasColumn("usage_events", "failure_code") {
+		return nil
+	}
+	return tx.Exec("ALTER TABLE usage_events ADD COLUMN failure_code TEXT").Error
 }
 
 func Run(db *gorm.DB) error {

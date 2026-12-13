@@ -42,6 +42,7 @@ type usageEventPayload struct {
 	IsDelete        bool                     `json:"isDelete,omitempty"`
 	Failed          bool                     `json:"failed"`
 	StatusCode      *int                     `json:"status_code,omitempty"`
+	FailureCode     *string                  `json:"failure_code,omitempty"`
 	ExecutorType    string                   `json:"executor_type,omitempty"`
 	ReasoningEffort string                   `json:"reasoning_effort,omitempty"`
 	LatencyMS       int64                    `json:"latency_ms"`
@@ -412,6 +413,7 @@ func buildUsageEventsPayload(rows []repodto.UsageEventRecord, resolver usageIden
 			IsDelete:        isDelete,
 			Failed:          row.Failed,
 			StatusCode:      row.StatusCode,
+			FailureCode:     row.FailureCode,
 			ExecutorType:    row.ExecutorType,
 			ReasoningEffort: row.ReasoningEffort,
 			LatencyMS:       row.LatencyMS,

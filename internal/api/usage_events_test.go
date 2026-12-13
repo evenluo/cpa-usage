@@ -426,6 +426,30 @@ func TestUsageEventsReturnsFilteredRows(t *testing.T) {
 	}
 }
 
+func TestUsageEventsExposesRecordedCPAFailureCodesAndSelectsThem(t *testing.T) {
+	code := func(value string) *string { return &value }
+	provider := &usageEventsStub{events: []dto.UsageEventRecord{
+		{ID: 1, Timestamp: time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC), Model: "gpt-5", Failed: true, FailureCode: code("stream_truncated")},
+		{ID: 2, Timestamp: time.Date(2026, 12, 13, 7, 0, 0, 0, time.UTC), Model: "gpt-5", Failed: true, FailureCode: code("")},
+		{ID: 3, Timestamp: time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC), Model: "gpt-5", Failed: true},
+	}}
+	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{})
+	resp := httptest.NewRecorder()
+
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/usage/events?range=24h&failure_code=none", nil))
+
+	if resp.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", resp.Code, resp.Body.String())
+	}
+	if provider.lastFilter.FailureCode != "none" {
+		t.Fatalf("expected failure_code selection to reach the repository, got %+v", provider.lastFilter)
+	}
+	body := resp.Body.String()
+	if !contains(body, `"failure_code":"stream_truncated"`) || !contains(body, `"failure_code":""`) || strings.Count(body, `"failure_code"`) != 2 {
+		t.Fatalf("expected recorded failure codes only, got %s", body)
+	}
+}
+
 func TestUsageEventsReturnsExactCorrelationWindowAndNormalizedRequestIDFilter(t *testing.T) {
 	provider := &usageEventsStub{events: []dto.UsageEventRecord{{
 		ID: 7, Timestamp: time.Date(2026, 9, 7, 11, 0, 0, 0, time.UTC), RequestID: "request-42",

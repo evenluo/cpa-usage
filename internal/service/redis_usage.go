@@ -79,15 +79,19 @@ type queuedUsageDetail struct {
 }
 
 type queuedUsageFail struct {
-	StatusCode int `json:"status_code,omitempty"`
+	StatusCode int    `json:"status_code,omitempty"`
+	Code       string `json:"code,omitempty"`
 }
 
 func compactQueuedUsageDetail(payload *queuedUsageDetail) {
 	if payload.Timestamp != nil && payload.Timestamp.IsZero() {
 		payload.Timestamp = nil
 	}
-	if payload.Fail != nil && payload.Fail.StatusCode == 0 {
-		payload.Fail = nil
+	if payload.Fail != nil {
+		payload.Fail.Code = boundedCPAMachineCode(payload.Fail.Code)
+		if payload.Fail.StatusCode == 0 && payload.Fail.Code == "" {
+			payload.Fail = nil
+		}
 	}
 	payload.Source = strings.TrimSpace(payload.Source)
 	payload.AuthIndex = strings.TrimSpace(payload.AuthIndex)
@@ -166,6 +170,7 @@ func (d queuedUsageDetail) toUsageEvent(fallbackTimestamp time.Time) entities.Us
 		AuthIndex:                authIndex,
 		Failed:                   d.Failed,
 		StatusCode:               d.statusCode(),
+		FailureCode:              d.failureCode(),
 		ExecutorType:             strings.TrimSpace(d.ExecutorType),
 		ReasoningEffort:          strings.TrimSpace(d.ReasoningEffort),
 		ServiceTier:              strings.TrimSpace(d.ServiceTier),
@@ -179,4 +184,17 @@ func (d queuedUsageDetail) statusCode() int {
 		return 0
 	}
 	return d.Fail.StatusCode
+}
+
+// failureCode keeps CPA's fail.code for a failed attempt, empty when CPA sent
+// none. Successful attempts carry no failure code.
+func (d queuedUsageDetail) failureCode() *string {
+	if !d.Failed {
+		return nil
+	}
+	code := ""
+	if d.Fail != nil {
+		code = boundedCPAMachineCode(d.Fail.Code)
+	}
+	return &code
 }

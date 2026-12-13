@@ -29,6 +29,7 @@ function buildCorrelatedAttemptsSearch(provider: string, requestId: string, wind
     status: "",
     requestId: requestId.trim(),
     minLatencyMS: "",
+    failureCode: "",
     windowEnd: windowEnd.trim(),
     result: "",
   }
@@ -39,7 +40,7 @@ export const Route = createLazyFileRoute("/requests")({
 })
 
 function RequestsRoute() {
-  const { provider, model, modelAlias, account, endpoint, status, requestId, minLatencyMS = "", windowEnd, result } = Route.useSearch()
+  const { provider, model, modelAlias, account, endpoint, status, requestId, minLatencyMS = "", failureCode = "", windowEnd, result } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <RequestsPage
@@ -51,6 +52,7 @@ function RequestsRoute() {
       status={status}
       requestId={requestId}
       minLatencyMS={minLatencyMS}
+      failureCode={failureCode}
       windowEnd={windowEnd}
       result={result}
       onFiltersChange={(filters) => void navigate({ search: (current) => ({ ...current, ...filters }) })}
@@ -68,6 +70,7 @@ export function RequestsPage({
   status = "",
   requestId = "",
   minLatencyMS = "",
+  failureCode = "",
   windowEnd = "",
   result = "",
   onFiltersChange,
@@ -81,14 +84,15 @@ export function RequestsPage({
   status?: string
   requestId?: string
   minLatencyMS?: string
+  failureCode?: string
   windowEnd?: string
   result?: "" | "success" | "failed"
-  onFiltersChange?: (filters: { model: string; modelAlias?: string; result: "" | "success" | "failed"; account?: string; endpoint?: string; status?: string; requestId?: string; minLatencyMS?: string; windowEnd?: string }) => void
+  onFiltersChange?: (filters: { model: string; modelAlias?: string; result: "" | "success" | "failed"; account?: string; endpoint?: string; status?: string; requestId?: string; minLatencyMS?: string; failureCode?: string; windowEnd?: string }) => void
   onCorrelatedAttempts?: (search: RequestsSearch) => void
 }) {
   return (
     <ProviderScopedRequestsPage
-      key={`${provider}:${model}:${modelAlias}:${account}:${endpoint}:${status}:${requestId}:${minLatencyMS}:${windowEnd}:${result}`}
+      key={`${provider}:${model}:${modelAlias}:${account}:${endpoint}:${status}:${requestId}:${minLatencyMS}:${failureCode}:${windowEnd}:${result}`}
       provider={provider}
       model={model}
       modelAlias={modelAlias}
@@ -97,6 +101,7 @@ export function RequestsPage({
       status={status}
       requestId={requestId}
       minLatencyMS={minLatencyMS}
+      failureCode={failureCode}
       windowEnd={windowEnd}
       result={result}
       onFiltersChange={onFiltersChange}
@@ -114,6 +119,7 @@ function ProviderScopedRequestsPage({
   status,
   requestId,
   minLatencyMS,
+  failureCode,
   windowEnd,
   result,
   onFiltersChange,
@@ -127,9 +133,10 @@ function ProviderScopedRequestsPage({
   status: string
   requestId: string
   minLatencyMS: string
+  failureCode: string
   windowEnd: string
   result: "" | "success" | "failed"
-  onFiltersChange?: (filters: { model: string; modelAlias?: string; result: "" | "success" | "failed"; account?: string; endpoint?: string; status?: string; requestId?: string; minLatencyMS?: string; windowEnd?: string }) => void
+  onFiltersChange?: (filters: { model: string; modelAlias?: string; result: "" | "success" | "failed"; account?: string; endpoint?: string; status?: string; requestId?: string; minLatencyMS?: string; failureCode?: string; windowEnd?: string }) => void
   onCorrelatedAttempts?: (search: RequestsSearch) => void
 }) {
   const [page, setPage] = useState(1)
@@ -138,7 +145,7 @@ function ProviderScopedRequestsPage({
   const [exportError, setExportError] = useState("")
   const [isExporting, setIsExporting] = useState(false)
   const { data, isLoading, error, refetch } = useEvents("24h", PAGE_SIZE, provider, page, 60_000, {
-    model, modelAlias, account, endpoint, status, requestId, minLatencyMS, windowEnd, result,
+    model, modelAlias, account, endpoint, status, requestId, minLatencyMS, failureCode, windowEnd, result,
   })
   const hasCompleteData = data !== undefined
   const events = data?.events ?? []
@@ -165,6 +172,7 @@ function ProviderScopedRequestsPage({
         status,
         requestId,
         minLatencyMS,
+        failureCode,
         windowEnd: data.window_end,
         result,
       }))
@@ -240,14 +248,15 @@ function ProviderScopedRequestsPage({
         <Button type="submit" variant="outline">Apply</Button>
       </form>
 
-      {modelAlias || account || endpoint || status || minLatencyMS ? (
+      {modelAlias || account || endpoint || status || failureCode || minLatencyMS ? (
         <div className="flex flex-wrap items-center gap-2" aria-label="Diagnostic filters">
           {modelAlias ? <Badge variant="outline">Alias: {modelAlias}</Badge> : null}
           {account ? <Badge variant="outline">Account: {account}</Badge> : null}
           {endpoint ? <Badge variant="outline">Endpoint: {endpoint}</Badge> : null}
           {status ? <Badge variant="outline">Status: {status.toUpperCase()}</Badge> : null}
+          {failureCode ? <Badge variant="outline">CPA failure code: {failureCode}</Badge> : null}
           {minLatencyMS ? <Badge variant="outline">Latency ≥ {minLatencyMS} ms</Badge> : null}
-          <Button type="button" size="sm" variant="ghost" onClick={() => onFiltersChange?.({ model, modelAlias: "", result, account: "", endpoint: "", status: "", minLatencyMS: "", windowEnd: "" })}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onFiltersChange?.({ model, modelAlias: "", result, account: "", endpoint: "", status: "", minLatencyMS: "", failureCode: "", windowEnd: "" })}>
             Clear filters
           </Button>
         </div>
