@@ -57,6 +57,12 @@ describe("requests search validation", () => {
     })
   })
 
+  it("keeps a CPA failure code selection only when present", () => {
+    expect(normalizeRequestsSearch({ failureCode: " stream_truncated " }).failureCode).toBe("stream_truncated")
+    expect(normalizeRequestsSearch({ failureCode: "   " })).not.toHaveProperty("failureCode")
+    expect(normalizeRequestsSearch({ failureCode: 42 })).not.toHaveProperty("failureCode")
+  })
+
   it("preserves the observed alias selection", () => {
     expect(normalizeRequestsSearch({ modelAlias: " route-a " }).modelAlias).toBe("route-a")
   })

@@ -76,6 +76,16 @@ describe("RequestEvidenceEvent", () => {
     expect(screen.getByText("Unknown")).toBeInTheDocument()
   })
 
+  it.each([
+    [{ failure_code: "stream_truncated" }, "stream_truncated"],
+    [{ failure_code: "" }, "None"],
+    [{}, "-"],
+  ])("shows the recorded CPA failure code %o", (failure, expected) => {
+    render(<RequestEvidenceEvent event={{ ...event, failed: true, status_code: 502, ...failure }} label="Selected attempt" detail />)
+
+    expect(screen.getByText("CPA failure code").nextElementSibling).toHaveTextContent(expected)
+  })
+
   it("shows qualified canonical facts, independent tiers and explicit execution absence without estimating TPS", () => {
     render(<RequestEvidenceEvent label="Selected attempt" detail event={{
       ...event,

@@ -50,6 +50,7 @@ function appendEventsSelection(
   if (filters.status) params.set("status", filters.status)
   if (filters.requestId) params.set("request_id", filters.requestId)
   if (filters.minLatencyMS) params.set("min_latency_ms", filters.minLatencyMS)
+  if (filters.failureCode) params.set("failure_code", filters.failureCode)
   if (filters.windowEnd) params.set("window_end", filters.windowEnd)
   if (filters.result) params.set("result", filters.result)
 }
@@ -76,7 +77,7 @@ export function useEvents(
   const path = buildEventsPath(range, pageSize, provider, page, filters)
 
   return useQuery({
-    queryKey: ["events", range, pageSize, provider, page, filters.model || "", filters.modelAlias || "", filters.account || "", filters.endpoint || "", filters.status || "", filters.requestId || "", filters.minLatencyMS || "", filters.windowEnd || "", filters.result || ""],
+    queryKey: ["events", range, pageSize, provider, page, filters.model || "", filters.modelAlias || "", filters.account || "", filters.endpoint || "", filters.status || "", filters.requestId || "", filters.minLatencyMS || "", filters.failureCode || "", filters.windowEnd || "", filters.result || ""],
     queryFn: ({ signal }) => fetchEvents(path, page, pageSize, signal),
     enabled,
     staleTime: 60_000,

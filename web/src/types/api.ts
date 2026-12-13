@@ -485,6 +485,7 @@ export interface UsageEvent {
   endpoint?: string
   request_id?: string
   status_code?: number
+  failure_code?: string
   executor_type?: string
   reasoning_effort?: string
   source: string
@@ -514,6 +515,7 @@ export interface UsageDiagnosticSelection {
   status?: string
   requestId?: string
   minLatencyMS?: string
+  failureCode?: string
   windowEnd?: string
 }
 
@@ -569,6 +571,7 @@ export interface UsageFailureDistribution {
   accounts: UsageFailureBreakdown
   models: UsageFailureBreakdown
   endpoints: UsageFailureBreakdown
+  failure_codes: UsageFailureBreakdown
 }
 
 export interface UsagePercentileDistribution {

@@ -13,6 +13,7 @@ import (
 	"cpa-usage/internal/config"
 	"cpa-usage/internal/entities"
 	"cpa-usage/internal/repository/dto"
+	"cpa-usage/internal/repository/migration"
 	"gorm.io/gorm"
 )
 
@@ -66,8 +67,13 @@ func TestOpenDatabaseCreatesFreshDatabaseFromCurrentSchemaWithoutRunningMigratio
 	if err := db.Table("schema_migrations").Count(&count).Error; err != nil {
 		t.Fatalf("count schema migrations: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected fresh database to record only the schema baseline, got %d", count)
+	if count == 0 {
+		t.Fatal("expected fresh database to record its schema ledger")
+	}
+	// A fresh database is already at the latest version, so running the
+	// migrations again must start none of them.
+	if err := migration.Run(db); err != nil {
+		t.Fatalf("run migrations on a fresh database: %v", err)
 	}
 	if strings.Contains(logs.String(), "schema migration started") {
 		t.Fatalf("expected fresh database creation not to run version migrations, got logs:\n%s", logs.String())

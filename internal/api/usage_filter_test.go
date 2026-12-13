@@ -417,6 +417,8 @@ func TestRequestEvidenceValidatesEverySelectionUniformly(t *testing.T) {
 		"range=24h&status=4xx&model=" + strings.Repeat("m", 129),
 		"range=all&provider=" + strings.Repeat("p", 129),
 		"range=24h&model=model%0Aname",
+		"range=24h&failure_code=" + strings.Repeat("c", 65),
+		"range=24h&failure_code=code%0Aname",
 	} {
 		req := httptest.NewRequest("GET", "/api/v1/usage/events?"+query, nil)
 		if _, err := parseUsageEventListFilterQuery(req, time.Now()); err == nil {

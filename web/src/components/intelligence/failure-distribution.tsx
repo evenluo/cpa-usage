@@ -14,11 +14,12 @@ interface FailureDistributionProps {
   onRetry: () => void
 }
 
-type BreakdownKey = "status" | "provider" | "account" | "model" | "endpoint"
+type BreakdownKey = "status" | "failureCode" | "provider" | "account" | "model" | "endpoint"
 
-const sections: Array<{ title: string; field: keyof Pick<UsageFailureDistribution, "categories" | "statuses" | "providers" | "accounts" | "models" | "endpoints">; key: BreakdownKey }> = [
+const sections: Array<{ title: string; field: keyof Pick<UsageFailureDistribution, "categories" | "statuses" | "failure_codes" | "providers" | "accounts" | "models" | "endpoints">; key: BreakdownKey }> = [
   { title: "Status families", field: "categories", key: "status" },
   { title: "Exact statuses", field: "statuses", key: "status" },
+  { title: "CPA failure codes", field: "failure_codes", key: "failureCode" },
   { title: "Providers", field: "providers", key: "provider" },
   { title: "Accounts", field: "accounts", key: "account" },
   { title: "Models", field: "models", key: "model" },

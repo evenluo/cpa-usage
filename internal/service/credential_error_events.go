@@ -12,8 +12,6 @@ import (
 	"cpa-usage/internal/repository"
 )
 
-const credentialErrorTokenMaxLength = 64
-
 // cpaCredentialErrorEvent is the subset of CPA's errors-channel payload that is
 // persisted. body and status_message are deliberately not decoded.
 type cpaCredentialErrorEvent struct {
@@ -73,7 +71,7 @@ func DecodeCPACredentialErrorEvent(payload string, receivedAt time.Time) (string
 		Provider:       strings.TrimSpace(event.Provider),
 		Model:          strings.TrimSpace(event.Model),
 		StatusCode:     event.StatusCode,
-		Code:           boundedCredentialErrorToken(event.Code),
+		Code:           boundedCPAMachineCode(event.Code),
 		Retryable:      event.Retryable,
 		AuthStatus:     boundedAuthFileStatus(event.AuthStatus.Status),
 		Disabled:       event.AuthStatus.Disabled,
@@ -120,28 +118,10 @@ func credentialQuotaState(quota *cpaCredentialErrorEventQuota) *entities.Credent
 	}
 	return &entities.CredentialQuotaState{
 		Exceeded:      quota.Exceeded,
-		Reason:        boundedCredentialErrorToken(quota.Reason),
+		Reason:        boundedCPAMachineCode(quota.Reason),
 		NextRecoverAt: utcTimePointer(quota.NextRecoverAt),
 		BackoffLevel:  quota.BackoffLevel,
 	}
-}
-
-// boundedCredentialErrorToken keeps CPA's machine codes (for example
-// "credential_quota" or "rate_limit_exceeded") and drops free text, which may
-// carry upstream response content.
-func boundedCredentialErrorToken(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" || len(trimmed) > credentialErrorTokenMaxLength {
-		return ""
-	}
-	for _, r := range trimmed {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-', r == '.', r == ':':
-		default:
-			return ""
-		}
-	}
-	return trimmed
 }
 
 func utcTimePointer(value *time.Time) *time.Time {

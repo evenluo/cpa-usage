@@ -79,6 +79,7 @@ func ListUsageEventsWithFilter(ctx context.Context, db *gorm.DB, filter dto.Usag
 			AuthIndex:       strings.TrimSpace(event.AuthIndex),
 			Failed:          event.Failed,
 			StatusCode:      usageEventStatusCode(event.StatusCode),
+			FailureCode:     event.FailureCode,
 			ExecutorType:    strings.TrimSpace(event.ExecutorType),
 			ReasoningEffort: strings.TrimSpace(event.ReasoningEffort),
 			LatencyMS:       event.LatencyMS,
@@ -157,7 +158,7 @@ func queryUsageEvents(db *gorm.DB) *gorm.DB {
 
 func queryUsageEventsForList(db *gorm.DB, filter dto.UsageEventListFilter) *gorm.DB {
 	if filter.StartTime != nil && filter.EndTime != nil &&
-		(strings.TrimSpace(filter.ModelAlias) != "" || strings.TrimSpace(filter.Account) != "" || strings.TrimSpace(filter.Endpoint) != "" || strings.TrimSpace(filter.Status) != "" || strings.TrimSpace(filter.RequestID) != "" || filter.MinLatencyMS != nil) {
+		(strings.TrimSpace(filter.ModelAlias) != "" || strings.TrimSpace(filter.Account) != "" || strings.TrimSpace(filter.Endpoint) != "" || strings.TrimSpace(filter.Status) != "" || strings.TrimSpace(filter.FailureCode) != "" || strings.TrimSpace(filter.RequestID) != "" || filter.MinLatencyMS != nil) {
 		return db.Table("usage_events INDEXED BY idx_usage_events_timestamp_id")
 	}
 	return queryUsageEvents(db)
@@ -216,7 +217,22 @@ func applyUsageDiagnosticQuery(query *gorm.DB, filter dto.UsageDiagnosticFilter)
 	if filter.MinLatencyMS != nil {
 		query = query.Where("latency_ms >= ?", *filter.MinLatencyMS)
 	}
+	query = applyUsageFailureCodeFilter(query, filter.FailureCode)
 	return applyUsageStatusFilter(query, filter.Status)
+}
+
+// applyUsageFailureCodeFilter matches stored CPA failure codes. Only failed
+// attempts store one, so the selection never includes successful attempts or
+// attempts ingested before the code was recorded.
+func applyUsageFailureCodeFilter(query *gorm.DB, failureCode string) *gorm.DB {
+	switch failureCode = strings.TrimSpace(failureCode); failureCode {
+	case "":
+		return query
+	case dto.UsageFailureCodeNone:
+		return query.Where("failure_code = ''")
+	default:
+		return query.Where("failure_code = ?", failureCode)
+	}
 }
 
 func applyUsageStatusFilter(query *gorm.DB, status string) *gorm.DB {

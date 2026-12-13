@@ -19,6 +19,7 @@ type usageFailureDistributionResponse struct {
 	Accounts      usageFailureBreakdownPayload `json:"accounts"`
 	Models        usageFailureBreakdownPayload `json:"models"`
 	Endpoints     usageFailureBreakdownPayload `json:"endpoints"`
+	FailureCodes  usageFailureBreakdownPayload `json:"failure_codes"`
 }
 
 type usageFailureBreakdownPayload struct {
@@ -79,8 +80,9 @@ func buildUsageFailureDistributionPayload(filter usageDiagnosticFilter, record *
 			}
 			return value
 		}, nil),
-		Models:    buildUsageFailureBreakdownPayload(record.Models, identityLabel, nil),
-		Endpoints: buildUsageFailureBreakdownPayload(record.Endpoints, identityLabel, nil),
+		Models:       buildUsageFailureBreakdownPayload(record.Models, identityLabel, nil),
+		Endpoints:    buildUsageFailureBreakdownPayload(record.Endpoints, identityLabel, nil),
+		FailureCodes: buildUsageFailureBreakdownPayload(record.FailureCodes, failureCodeLabel, nil),
 	}
 }
 
@@ -125,3 +127,11 @@ func statusCodeLabel(value string) string {
 }
 
 func identityLabel(value string) string { return value }
+
+// failureCodeLabel shows CPA's machine code as reported.
+func failureCodeLabel(value string) string {
+	if value == repodto.UsageFailureCodeNone {
+		return "No CPA code"
+	}
+	return value
+}

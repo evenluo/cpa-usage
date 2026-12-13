@@ -9,6 +9,7 @@ export interface RequestsSearch {
   status: string
   requestId: string
   minLatencyMS?: string
+  failureCode?: string
   windowEnd: string
   result: "" | "success" | "failed"
 }
@@ -28,6 +29,9 @@ export function normalizeRequestsSearch(search: Record<string, unknown>): Reques
   }
   if (typeof search.minLatencyMS === "string" && search.minLatencyMS.trim()) {
     normalized.minLatencyMS = search.minLatencyMS.trim()
+  }
+  if (typeof search.failureCode === "string" && search.failureCode.trim()) {
+    normalized.failureCode = search.failureCode.trim()
   }
   return normalized
 }

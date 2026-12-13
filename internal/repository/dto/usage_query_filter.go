@@ -23,6 +23,11 @@ type AnalyticsFilter struct {
 	Granularity    string
 }
 
+// UsageFailureCodeNone is the selection and breakdown value for failed
+// attempts stored with an empty CPA fail.code. CPA defines no code named
+// "none" (v8.1.23 emits stream_truncated, request_scoped and force_cooldown).
+const UsageFailureCodeNone = "none"
+
 // UsageDiagnosticFilter is the shared fixed-window selection consumed by
 // failure aggregation and Request Evidence. Status and request-ID correlation
 // are canonicalized and bounded by the API layer before repository projection.
@@ -33,6 +38,7 @@ type UsageDiagnosticFilter struct {
 	Account      string
 	Endpoint     string
 	Status       string
+	FailureCode  string
 	RequestID    string
 	MinLatencyMS *int64
 }
@@ -48,6 +54,7 @@ type UsageEventListFilter struct {
 	Account      string
 	Endpoint     string
 	Status       string
+	FailureCode  string
 	RequestID    string
 	MinLatencyMS *int64
 	Source       string
@@ -63,6 +70,7 @@ func (f UsageEventListFilter) DiagnosticFilter() UsageDiagnosticFilter {
 		Account:        f.Account,
 		Endpoint:       f.Endpoint,
 		Status:         f.Status,
+		FailureCode:    f.FailureCode,
 		RequestID:      f.RequestID,
 		MinLatencyMS:   f.MinLatencyMS,
 	}

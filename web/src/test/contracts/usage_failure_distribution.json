@@ -31,5 +31,12 @@
   "endpoints": {
     "items": [{ "value": "/v1/messages", "label": "/v1/messages", "count": 3 }],
     "other_count": 0
+  },
+  "failure_codes": {
+    "items": [
+      { "value": "request_scoped", "label": "request_scoped", "count": 1 },
+      { "value": "none", "label": "No CPA code", "count": 1 }
+    ],
+    "other_count": 1
   }
 }

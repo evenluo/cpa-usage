@@ -18,6 +18,10 @@ const failureStatusCategorySQL = `CASE
 	WHEN status_code BETWEEN 500 AND 599 THEN '5xx'
 	ELSE 'other' END`
 
+// failureCodeSQL groups stored CPA failure codes. NULL (attempts ingested
+// before the code was recorded) is left to the breakdown's other count.
+const failureCodeSQL = "CASE WHEN failure_code = '' THEN '" + dto.UsageFailureCodeNone + "' ELSE failure_code END"
+
 // BuildUsageFailureDistributionWithFilter returns independent, bounded
 // breakdowns for failed attempts selected by the shared diagnostic filter.
 func BuildUsageFailureDistributionWithFilter(ctx context.Context, db *gorm.DB, filter dto.UsageDiagnosticFilter) (*dto.UsageFailureDistributionRecord, error) {
@@ -65,6 +69,10 @@ func BuildUsageFailureDistributionWithFilter(ctx context.Context, db *gorm.DB, f
 		if err != nil {
 			return fmt.Errorf("load failure endpoints: %w", err)
 		}
+		failureCodes, err := loadUsageFailureBreakdown(base(), failureCodeSQL, "failure_code IS NOT NULL")
+		if err != nil {
+			return fmt.Errorf("load failure codes: %w", err)
+		}
 
 		result = &dto.UsageFailureDistributionRecord{
 			TotalFailures: total,
@@ -74,6 +82,7 @@ func BuildUsageFailureDistributionWithFilter(ctx context.Context, db *gorm.DB, f
 			Accounts:      withUsageFailureOtherCount(accounts, total),
 			Models:        withUsageFailureOtherCount(models, total),
 			Endpoints:     withUsageFailureOtherCount(endpoints, total),
+			FailureCodes:  withUsageFailureOtherCount(failureCodes, total),
 		}
 		return nil
 	})

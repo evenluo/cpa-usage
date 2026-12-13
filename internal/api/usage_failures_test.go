@@ -15,7 +15,7 @@ import (
 func TestUsageFailuresPassesNormalizedFixedSelection(t *testing.T) {
 	provider := &usageEventsStub{failureRecord: &dto.UsageFailureDistributionRecord{TotalFailures: 1}}
 	router := NewRouter(nil, nil, provider, nil, AuthConfig{}, nil, "", OptionalProviders{})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/failures?range=24h&provider=claude&model=sonnet&account=auth-1&endpoint=/v1/messages&status=429", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/failures?range=24h&provider=claude&model=sonnet&account=auth-1&endpoint=/v1/messages&status=429&failure_code=stream_truncated", nil)
 	resp := httptest.NewRecorder()
 
 	router.ServeHTTP(resp, req)
@@ -27,7 +27,7 @@ func TestUsageFailuresPassesNormalizedFixedSelection(t *testing.T) {
 	if provider.failureCalls != 1 || filter.StartTime == nil || filter.EndTime == nil {
 		t.Fatalf("expected one bounded repository call, calls=%d filter=%+v", provider.failureCalls, filter)
 	}
-	if filter.EndTime.Sub(*filter.StartTime) != 24*time.Hour || filter.Provider != "claude" || filter.Model != "sonnet" || filter.Account != "auth-1" || filter.Endpoint != "/v1/messages" || filter.Status != "429" {
+	if filter.EndTime.Sub(*filter.StartTime) != 24*time.Hour || filter.Provider != "claude" || filter.Model != "sonnet" || filter.Account != "auth-1" || filter.Endpoint != "/v1/messages" || filter.Status != "429" || filter.FailureCode != "stream_truncated" {
 		t.Fatalf("unexpected normalized filter: %+v", filter)
 	}
 }
@@ -73,6 +73,7 @@ func TestUsageFailureDistributionMatchesReusableContractFixture(t *testing.T) {
 		Accounts:      dto.UsageFailureBreakdownRecord{Items: []dto.UsageFailureBreakdownItemRecord{{Value: "auth-1", Count: 2}}, OtherCount: 1},
 		Models:        dto.UsageFailureBreakdownRecord{Items: []dto.UsageFailureBreakdownItemRecord{{Value: "sonnet", Count: 3}}},
 		Endpoints:     dto.UsageFailureBreakdownRecord{Items: []dto.UsageFailureBreakdownItemRecord{{Value: "/v1/messages", Count: 3}}},
+		FailureCodes:  dto.UsageFailureBreakdownRecord{Items: []dto.UsageFailureBreakdownItemRecord{{Value: "request_scoped", Count: 1}, {Value: dto.UsageFailureCodeNone, Count: 1}}, OtherCount: 1},
 	}
 	resolver := newUsageIdentityResolver([]entities.UsageIdentity{{
 		Name: "Claude Primary", Identity: "auth-1", AuthType: entities.UsageIdentityAuthTypeAuthFile,
