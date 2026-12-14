@@ -35,6 +35,12 @@ INSERT INTO model_price_settings (
   updated_at
 )
 VALUES
+  -- Added 2026-11-04, Standard tier, <=272K input tokens:
+  -- https://developers.openai.com/api/docs/models/gpt-6.1-terra
+  ('gpt-6.1-terra', 1.00, 5.00, 0.05, datetime('now'), datetime('now')),
+  -- Operator-approved 2026-11-04: reuse the configured kimi-k3 reference
+  -- rates for its 256K variant; not an independently published token price.
+  ('kimi-k3-256k', 3.00, 15.00, 0.30, datetime('now'), datetime('now')),
   -- Added 2026-09-30, Standard tier, <=272K input tokens:
   -- https://developers.openai.com/api/docs/models/gpt-6.1-sol
   ('gpt-6.1-sol', 2.00, 10.00, 0.10, datetime('now'), datetime('now')),
@@ -64,6 +70,6 @@ SELECT
   completion_price_per1_m,
   cache_price_per1_m
 FROM model_price_settings
-WHERE model IN ('gpt-6.1-sol', 'gpt-6-astra', 'kimi-k3', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.3-codex')
+WHERE model IN ('gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'kimi-k3', 'kimi-k3-256k', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.3-codex')
 ORDER BY model;
 SQL
