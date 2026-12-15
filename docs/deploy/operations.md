@@ -38,6 +38,22 @@ Added and verified on 2026-09-30 (USD per 1M tokens):
 
 Source: [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol). These rates use Standard pricing for at most 272K input tokens, with the same three-rate estimate limitations described above. Cache writes cost $2.50 per 1M tokens upstream; set that as the model's Cache write rate, otherwise the local estimate applies the input rate to cache-write tokens.
 
+Added and verified on 2026-11-04 (USD per 1M tokens):
+
+| Model | Input | Output | Cache read |
+| --- | ---: | ---: | ---: |
+| `gpt-6.1-terra` | 1.00 | 5.00 | 0.05 |
+
+Source: [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra). These rates use Standard pricing for at most 272K input tokens, with the same reference-rate limitations described above. Upstream cache-write pricing is $1.25 per 1M tokens for 30-minute retention and $2.50 for 12-hour retention; CPA's 30m/12h retention buckets are not separately modeled, so cache writes use the model's optional Cache write rate (or the input rate when empty). Long-context multipliers and Batch pricing are not represented.
+
+Operator-approved local reference estimate on 2026-11-04 (USD per 1M tokens):
+
+| Model | Input | Output | Cache read |
+| --- | ---: | ---: | ---: |
+| `kimi-k3-256k` | 3.00 | 15.00 | 0.30 |
+
+The operator explicitly chose to reuse the existing `kimi-k3` reference rates for `kimi-k3-256k`. This is a local estimate, not an independently published official token price for the 256K variant. The [Kimi Code model guide](https://www.kimi.com/en/help/kimi-code/models) describes the variant and quota consumption; quota ratios do not establish USD token rates. The [Kimi API pricing guide](https://platform.kimi.ai/docs/pricing/chat) distinguishes API token billing from Kimi Code membership. Existing custom rates remain unchanged.
+
 On the deployment host:
 
 ```sh
